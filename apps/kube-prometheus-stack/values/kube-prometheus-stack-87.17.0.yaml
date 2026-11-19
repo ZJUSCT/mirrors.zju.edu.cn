@@ -1936,6 +1936,12 @@ kubeApiServer:
         sourceLabels:
           - __name__
           - le
+      # K3s 将 kubelet 与控制面共置于同一 server 进程，apiserver 会连带暴露
+      # kubelet/CSI/volume 指标；这些指标已由 job="kubelet" 抓取。
+      - action: drop
+        regex: (csi_operations|kubelet|plugin_manager|storage_operation|volume_manager|volume_operation)_.*
+        sourceLabels:
+          - __name__
     # - action: keep
     #   regex: 'kube_(daemonset|deployment|pod|namespace|node|statefulset).+'
     #   sourceLabels: [__name__]
