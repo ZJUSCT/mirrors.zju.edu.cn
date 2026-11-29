@@ -1,0 +1,158 @@
+$defs:
+  nonempty: {type: string, minLength: 1}
+  strings: {type: array, items: {type: string}}
+  relativePath: {type: string, pattern: '^(?!/)(?!.*(?:^|/)\.\.(?:/|$)).+$'}
+  relativeFile:
+    $ref: '#/$defs/relativePath'
+    not: {const: '.'}
+  publicPath: {type: string, pattern: '^/[^/\s]+(?:/[^/\s]+)*$'}
+  plainSubpath: {type: string, pattern: '^(?!\.{1,2}(?:/|$))[^/\s]+(?:/(?!\.{1,2}(?:/|$))[^/\s]+)*$'}
+  httpUrl: &httpUrl {type: string, pattern: '^https?://[^/\s]+(?:/[^\s]*)?$'}
+  rsyncUrl: &rsyncUrl {type: string, pattern: '^rsync://'}
+  packageSync:
+    type: object
+    properties:
+      dest: {$ref: '#/$defs/relativePath'}
+      extra_args: {$ref: '#/$defs/strings'}
+      files:
+        type: array
+        items:
+          type: object
+          required: [url, dest]
+          properties:
+            url: {$ref: '#/$defs/httpUrl'}
+            dest: {$ref: '#/$defs/relativeFile'}
+
+common:
+  type: object
+  required: [metadata, info, sync, storage, publish]
+  properties:
+    metadata:
+      type: object
+      required: [name]
+      properties:
+        name: {$ref: '#/$defs/nonempty'}
+    info:
+      type: object
+      required: [description, upstream]
+      properties:
+        description: {type: string}
+        upstream: {$ref: '#/$defs/nonempty'}
+    sync:
+      type: object
+      required: [type, interval, timeout]
+      properties:
+        type: {$ref: '#/$defs/nonempty'}
+        interval: {$ref: '#/$defs/nonempty'}
+        timeout: {$ref: '#/$defs/nonempty'}
+        uid: {type: integer, minimum: 1, maximum: 4294967294}
+        ipv6: {type: boolean}
+        nodeSelector:
+          type: object
+          minProperties: 1
+          propertyNames: {type: string}
+          additionalProperties: {type: string}
+    storage:
+      type: object
+      required: [size]
+      properties:
+        size: {$ref: '#/$defs/nonempty'}
+    publish:
+      type: object
+      required: [http]
+      properties:
+        http:
+          type: object
+          required: [tier]
+          properties:
+            tier: {enum: [small, standard, hot]}
+            subPath: {$ref: '#/$defs/relativePath'}
+        aliases:
+          type: array
+          items:
+            anyOf:
+              - {$ref: '#/$defs/publicPath'}
+              - type: object
+                required: [path]
+                properties:
+                  path: {$ref: '#/$defs/publicPath'}
+                  subset:
+                    type: object
+                    required: [subpath]
+                    properties:
+                      subpath: {$ref: '#/$defs/plainSubpath'}
+
+# Each entry validates info.upstream and, if specified, the sync mapping.
+sync_types:
+  rsync:
+    upstream: *rsyncUrl
+
+  ftpsync:
+    upstream: *rsyncUrl
+
+  qfm:
+    upstream: *rsyncUrl
+    sync:
+      required: [qfm]
+      properties:
+        qfm:
+          type: object
+          required: [module]
+          properties:
+            module: {enum: [fedora-alt, fedora-archive, fedora-enchilada, fedora-epel, fedora-secondary]}
+
+  tsumugu:
+    upstream: *httpUrl
+    sync:
+      properties:
+        tsumugu:
+          type: object
+          properties:
+            threads: {type: integer, minimum: 1}
+            max_delete: {type: integer, minimum: 0}
+            extra_args: {$ref: '#/$defs/strings'}
+
+  ostree:
+    upstream: *httpUrl
+    sync:
+      properties:
+        ostree:
+          type: object
+          properties:
+            content_url: {type: string, pattern: '^(?:mirrorlist=)?https?://'}
+
+  apt-sync:
+    upstream: *httpUrl
+    sync:
+      required: [apt_sync]
+      properties:
+        apt_sync:
+          $ref: '#/$defs/packageSync'
+          required: [suites]
+          properties:
+            suites: {type: array, minItems: 1, items: {$ref: '#/$defs/nonempty'}}
+
+  yum-sync:
+    upstream: *httpUrl
+    sync:
+      required: [yum_sync]
+      properties:
+        yum_sync:
+          $ref: '#/$defs/packageSync'
+          required: [repo_name]
+          properties:
+            repo_name: {$ref: '#/$defs/relativeFile'}
+            os_versions: {$ref: '#/$defs/strings'}
+            components: {$ref: '#/$defs/strings'}
+            arches: {$ref: '#/$defs/strings'}
+
+  s3:
+    upstream: {type: string, pattern: '^s3://[^/\s]+(?:/[^\s]*)?$'}
+    sync:
+      properties:
+        s3:
+          type: object
+          properties:
+            endpoint_url: {$ref: '#/$defs/httpUrl'}
+            extra_args: {$ref: '#/$defs/strings'}
+            filters: false
