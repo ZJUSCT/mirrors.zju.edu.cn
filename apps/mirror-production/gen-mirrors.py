@@ -16,6 +16,7 @@
 或 snippets/ 后重新生成并提交。特例镜像在 mirrors-manual/ 手工维护。
 """
 
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -24,7 +25,7 @@ import yaml
 from jinja2 import Environment, FileSystemLoader
 
 HERE = Path(__file__).resolve().parent
-KNOWN_TYPES = {"rsync", "ftpsync", "qfm", "tsumugu", "ostree"}
+KNOWN_TYPES = {"rsync", "ftpsync", "qfm", "tsumugu", "ostree", "apt-sync"}
 TIERS = {"small", "standard", "hot"}
 QFM_MODULES = {
     "fedora-alt",
@@ -68,10 +69,56 @@ def validate(entry):
     uid = sync.get("uid", 65432 if sync_type == "qfm" else 65532)
     if type(uid) is not int or not 0 < uid < 4294967295:
         problems.append("sync.uid must be a non-zero numeric UID")
-    if sync_type == "tsumugu" or sync_type == "ostree":
-        upstream = entry.get("info", {}).get("upstream", "")
-        if not upstream.startswith(("http://", "https://")):
-            problems.append(f"{sync_type} upstream must be an HTTP(S) URL")
+    upstream = entry.get("info", {}).get("upstream", "")
+    if sync_type in ("tsumugu", "ostree", "apt-sync") and (
+        not isinstance(upstream, str) or not re.fullmatch(r"https?://[^/\s]+(?:/[^\s]*)?", upstream)
+    ):
+        problems.append(f"{sync_type} upstream must be an HTTP(S) URL")
+    if "ipv6" in sync and type(sync["ipv6"]) is not bool:
+        problems.append("sync.ipv6 must be a boolean")
+    if sync_type == "apt-sync":
+        section = sync_type.replace("-", "_")
+        options = sync.get(section)
+        if not isinstance(options, dict):
+            problems.append(f"sync.{section} must be a mapping")
+        else:
+            dest = options.get("dest")
+            if dest is not None and (
+                not isinstance(dest, str) or not dest or dest.startswith("/") or ".." in dest.split("/")
+            ):
+                problems.append(f"sync.{section}.dest must be a non-empty relative path")
+            suites = options.get("suites")
+            if not isinstance(suites, list) or not suites or not all(isinstance(s, str) and s for s in suites):
+                problems.append("sync.apt_sync.suites must be a non-empty list of strings")
+            list_keys = ("extra_args",)
+            bool_keys = ()
+            for key in list_keys:
+                vals = options.get(key)
+                if vals is not None and (
+                    not isinstance(vals, list) or not all(isinstance(v, str) and v for v in vals)
+                ):
+                    problems.append(f"sync.{section}.{key} must be a list of strings")
+            for key in bool_keys:
+                if key in options and type(options[key]) is not bool:
+                    problems.append(f"sync.{section}.{key} must be a boolean")
+            files = options.get("files")
+            if files is not None:
+                if not isinstance(files, list):
+                    problems.append(f"sync.{section}.files must be a list")
+                else:
+                    for i, item in enumerate(files):
+                        furl = item.get("url") if isinstance(item, dict) else None
+                        fdest = item.get("dest") if isinstance(item, dict) else None
+                        if not isinstance(furl, str) or not furl.startswith(("http://", "https://")):
+                            problems.append(f"sync.{section}.files[{i}].url must be an HTTP(S) URL")
+                        if (
+                            not isinstance(fdest, str)
+                            or not fdest
+                            or fdest in (".", "..")
+                            or fdest.startswith("/")
+                            or ".." in fdest.split("/")
+                        ):
+                            problems.append(f"sync.{section}.files[{i}].dest must be a non-empty relative path")
     if sync_type == "ostree":
         content_url = sync.get("ostree", {}).get("content_url")
         if content_url is not None and (
@@ -87,8 +134,6 @@ def validate(entry):
             value = options.get(field, default)
             if type(value) is not int or value < minimum:
                 problems.append(f"sync.tsumugu.{field} must be an integer >= {minimum}")
-        if "ipv6" in sync and type(sync["ipv6"]) is not bool:
-            problems.append("sync.ipv6 must be a boolean")
         if not isinstance(options.get("extra_args", []), list) or not all(
             isinstance(arg, str) for arg in options.get("extra_args", [])
         ):
@@ -166,7 +211,7 @@ def render(entry):
     sync = entry["sync"]
     upstream = entry["info"]["upstream"]
     host = path = ""
-    if sync["type"] not in ("tsumugu", "ostree"):
+    if sync["type"] in ("rsync", "ftpsync", "qfm"):
         if not upstream.startswith("rsync://"):
             raise SystemExit(f"[{entry['metadata']['name']}] upstream 必须是 rsync:// URL: {upstream}")
         stripped = upstream[len("rsync://"):].rstrip("/")

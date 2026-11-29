@@ -8,18 +8,15 @@ metadata:
 spec:
   info:
     description: Bazel 构建工具 APT 软件仓库
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/bazel-apt/
+    upstream: https://storage.googleapis.com/bazel-apt/
   sync:
     interval: 24h
     retryInterval: 15m
-    timeout: 72h
+    timeout: 24h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:
       spec:
-        # 仅用于 WaitForFirstConsumer PVC 的首次落盘；PV 绑定后应从清单移除
-        nodeSelector:
-          kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
           runAsNonRoot: true
           runAsUser: 65532
@@ -53,38 +50,33 @@ spec:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
         containers:
-          - name: rsync
-            image: ghcr.io/zjusct/rsync:latest
+          - name: apt-sync
+            image: ustcmirror/apt-sync:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [python3, /scripts/apt-sync-wrapper.py]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
+              - --url=https://storage.googleapis.com/bazel-apt/
+              - --dest=.
+              - --suite=stable
               - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/bazel-apt/
-              - /data/
+            env:
+              - name: HOME
+                value: /tmp
+              - name: BIND_ADDRESS
+                value: "::"
             volumeMounts:
-              - name: tmp
-                mountPath: /tmp
               - name: sync-data
                 mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
             resources:
               requests: {cpu: 500m, memory: 512Mi}
               limits: {cpu: "4", memory: 4Gi}
@@ -92,6 +84,10 @@ spec:
           - name: sync-volume-init
             configMap:
               name: sync-volume-init
+          - name: repo-sync-scripts
+            configMap:
+              name: repo-sync-scripts
+              defaultMode: 0444
           - name: tmp
             emptyDir: {}
   storage:
@@ -103,6 +99,7 @@ spec:
         requests:
           storage: 16Gi
       volumeMode: Filesystem
+      volumeName: pvc-2681a4ed-ae59-4e5a-90d5-d3cd83d88039
     volumeSnapshotClassName: openebs-zfs-snapshot
     retention: 1
   publish:

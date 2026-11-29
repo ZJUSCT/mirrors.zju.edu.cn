@@ -1,0 +1,33 @@
+metadata:
+  name: packaging-gitea
+info:
+  description: 社区维护的 Gitea Debian 软件包仓库
+  upstream: https://packaging.gitlab.io/gitea/
+sync:
+  type: apt-sync
+  interval: 6h
+  timeout: 24h
+  nodeSelector:
+    kubernetes.io/hostname: s1.mirrors.zjusct.io
+  apt_sync:
+    suites:
+      - gitea
+storage:
+  size: 4Gi
+publish:
+  http:
+    tier: small
+    replicas: 1
+comment:
+  official:
+    surveyed_at: '2026-11-24'
+    docs:
+      - https://packaging.gitlab.io/gitea/
+    policy:
+      - APT 模板按 Release 和 Packages 索引同步 GitLab Pages 上的软件包。
+  upstreams:
+    - url: https://packaging.gitlab.io/gitea/
+      stack: dual
+      surveyed_at: '2026-11-24'
+      status: selected
+      note: 官方 GitLab Pages APT 源。

@@ -8,7 +8,7 @@ metadata:
 spec:
   info:
     description: Firefox 各发布通道与 Mozilla VPN 的 APT 软件包
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/mozilla/
+    upstream: https://packages.mozilla.org/apt/
   sync:
     interval: 24h
     retryInterval: 15m
@@ -50,38 +50,32 @@ spec:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
         containers:
-          - name: rsync
-            image: ghcr.io/zjusct/rsync:latest
+          - name: apt-sync
+            image: ustcmirror/apt-sync:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [python3, /scripts/apt-sync-wrapper.py]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
+              - --url=https://packages.mozilla.org/apt/
+              - --dest=apt
+              - --suite=mozilla
+              - --file=https://packages.mozilla.org/apt/repo-signing-key.gpg:apt/repo-signing-key.gpg
               - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/mozilla/
-              - /data/
+            env:
+              - name: HOME
+                value: /tmp
             volumeMounts:
-              - name: tmp
-                mountPath: /tmp
               - name: sync-data
                 mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
             resources:
               requests: {cpu: 500m, memory: 512Mi}
               limits: {cpu: "4", memory: 4Gi}
@@ -89,6 +83,10 @@ spec:
           - name: sync-volume-init
             configMap:
               name: sync-volume-init
+          - name: repo-sync-scripts
+            configMap:
+              name: repo-sync-scripts
+              defaultMode: 0444
           - name: tmp
             emptyDir: {}
   storage:

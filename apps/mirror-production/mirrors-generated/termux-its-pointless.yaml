@@ -1,24 +1,23 @@
-# 由 mirrors/packaging-gitea.yaml 迁入：GitLab Pages 无目录列表（404），
-# 改用 ustcmirror/apt-sync 直接按 APT Release/Packages 从官方上游同步。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
-  name: packaging-gitea
+  name: termux-its-pointless
   namespace: mirror-production
   labels:
     app.kubernetes.io/name: falcon
 spec:
   info:
-    description: 社区维护的 Gitea Debian 软件包仓库
-    upstream: https://packaging.gitlab.io/gitea/
+    description: Termux 的 its-pointless 第三方软件包仓库
+    upstream: https://its-pointless.github.io/files/24
   sync:
-    interval: 6h
+    interval: 168h
     retryInterval: 15m
     timeout: 24h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:
       spec:
+        # 仅用于首次落盘；绑定后由 PVC 的 nodeAffinity 保持位置
         nodeSelector:
           kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
@@ -27,6 +26,7 @@ spec:
           seccompProfile:
             type: RuntimeDefault
         initContainers:
+          # 只初始化同步卷根目录的 owner；QFM 使用独立的同步 UID。
           - name: init-sync-volume
             image: busybox:1.37
             imagePullPolicy: Always
@@ -61,21 +61,24 @@ spec:
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [python3, /sync.py]
+            command: [python3, /scripts/apt-sync-wrapper.py]
+            args:
+              - --url=https://its-pointless.github.io/files/24
+              - --dest=24
+              - --suite=termux
+              - --delete
+              - --component=extras
             env:
               - name: HOME
                 value: /tmp
-              - name: TO
-                value: /data/
-              - name: APTSYNC_URL
-                value: https://packaging.gitlab.io/gitea
-              - name: APTSYNC_UNLINK
-                value: "1"
-              - name: APTSYNC_DISTS
-                value: gitea|main|amd64 arm64|
+              - name: BIND_ADDRESS
+                value: "::"
             volumeMounts:
               - name: sync-data
                 mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
               - name: tmp
                 mountPath: /tmp
             resources:
@@ -85,6 +88,10 @@ spec:
           - name: sync-volume-init
             configMap:
               name: sync-volume-init
+          - name: repo-sync-scripts
+            configMap:
+              name: repo-sync-scripts
+              defaultMode: 0444
           - name: tmp
             emptyDir: {}
   storage:
@@ -94,7 +101,7 @@ spec:
       accessModes: [ReadWriteOnce]
       resources:
         requests:
-          storage: 4Gi
+          storage: 12Gi
       volumeMode: Filesystem
     volumeSnapshotClassName: openebs-zfs-snapshot
     retention: 1
@@ -155,12 +162,13 @@ spec:
                 - name: tmp
                   mountPath: /tmp
                 - name: mirror-data
-                  mountPath: /usr/share/nginx/html/packaging-gitea
+                  mountPath: /usr/share/nginx/html/termux-its-pointless
                   readOnly: true
           volumes:
             - name: nginx-conf
               configMap:
                 name: nginx-conf
             - name: tmp
+              # 目录缓存上限 512Mi，额外空间用于正在填充的响应及其他临时文件。
               emptyDir:
                 sizeLimit: 1Gi
