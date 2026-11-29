@@ -25,7 +25,7 @@ import yaml
 from jinja2 import Environment, FileSystemLoader
 
 HERE = Path(__file__).resolve().parent
-KNOWN_TYPES = {"rsync", "ftpsync", "qfm", "tsumugu", "ostree", "apt-sync", "yum-sync"}
+KNOWN_TYPES = {"rsync", "ftpsync", "qfm", "tsumugu", "ostree", "apt-sync", "yum-sync", "s3"}
 TIERS = {"small", "standard", "hot"}
 QFM_MODULES = {
     "fedora-alt",
@@ -76,6 +76,25 @@ def validate(entry):
         problems.append(f"{sync_type} upstream must be an HTTP(S) URL")
     if "ipv6" in sync and type(sync["ipv6"]) is not bool:
         problems.append("sync.ipv6 must be a boolean")
+    if sync_type == "s3":
+        if not isinstance(upstream, str) or not re.fullmatch(r"s3://[^/\s]+(?:/[^\s]*)?", upstream):
+            problems.append("S3 info.upstream must be an s3:// URL")
+        options = sync.get("s3", {})
+        if not isinstance(options, dict):
+            problems.append("sync.s3 must be a mapping")
+        else:
+            endpoint = options.get("endpoint_url")
+            if "endpoint_url" in options and (
+                not isinstance(endpoint, str) or not re.fullmatch(r"https?://[^/\s]+(?:/[^\s]*)?", endpoint)
+            ):
+                problems.append("sync.s3.endpoint_url must be an HTTP(S) URL")
+            extra_args = options.get("extra_args", [])
+            if not isinstance(extra_args, list) or not all(
+                isinstance(arg, str) for arg in extra_args
+            ):
+                problems.append("sync.s3.extra_args must be a list of strings")
+            if "filters" in options:
+                problems.append("sync.s3.filters has been replaced by sync.s3.extra_args")
     if sync_type in ("apt-sync", "yum-sync"):
         section = sync_type.replace("-", "_")
         options = sync.get(section)

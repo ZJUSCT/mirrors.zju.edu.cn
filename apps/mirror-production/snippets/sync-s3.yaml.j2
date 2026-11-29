@@ -1,0 +1,63 @@
+{% set options = m.sync.s3 | default({}) %}
+    podTemplate:
+      spec:
+{% if m.sync.nodeSelector %}
+        nodeSelector:
+{% for key, value in m.sync.nodeSelector.items() %}
+          {{ key | ys }}: {{ value | ys }}
+{% endfor %}
+{% endif %}
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: {{ sync_uid }}
+          seccompProfile:
+            type: RuntimeDefault
+        initContainers:
+{% include 'init-sync-volume.yaml.j2' %}
+        containers:
+          - name: rclone
+            image: docker.io/rclone/rclone:latest
+            imagePullPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            command: [rclone]
+            args:
+              - sync
+              - {{ (':s3,provider=' ~ ('Other' if options.endpoint_url else 'AWS') ~ ':' ~ m.info.upstream[5:]) | ys }}
+              - /data/
+              - --config=/dev/null
+              - --use-server-modtime
+              - --modify-window=1ns
+              - --transfers=8
+              - --stats=30s
+              - --stats-one-line
+              - --log-level=INFO
+              - --s3-region={{ options.region | default('us-east-1') }}
+{% if options.endpoint_url %}
+              - --s3-endpoint={{ options.endpoint_url }}
+{% elif ipv6 %}
+              - --s3-use-dual-stack
+{% endif %}
+{% if ipv6 %}
+              - --bind=::0
+{% endif %}
+{% for arg in options.extra_args | default([]) %}
+              - {{ arg | ys }}
+{% endfor %}
+            volumeMounts:
+              - name: tmp
+                mountPath: /tmp
+              - name: sync-data
+                mountPath: /data
+            resources:
+              requests: {cpu: 500m, memory: 512Mi}
+              limits: {cpu: "4", memory: 4Gi}
+        volumes:
+          - name: sync-volume-init
+            configMap:
+              name: sync-volume-init
+          - name: tmp
+            emptyDir: {}

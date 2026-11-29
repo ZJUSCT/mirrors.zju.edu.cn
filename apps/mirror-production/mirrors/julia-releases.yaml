@@ -1,0 +1,24 @@
+# 同步 julialang2 的二进制包、juliaup、源码和签名，每 4 小时更新。
+metadata:
+  name: julia-releases
+info:
+  description: Julia 二进制程序镜像
+  upstream: s3://julialang2/
+sync:
+  type: s3
+  interval: 4h
+  timeout: 24h
+  nodeSelector:
+    kubernetes.io/hostname: s1.mirrors.zjusct.io
+  s3:
+      extra_args:
+        - --filter
+        - '- *DO_NOT_UPLOAD_HERE'
+        - --filter
+        - '- /bin/mac/extras/cctools_bundle.tar.gz'
+storage:
+  size: 812Gi
+publish:
+  http:
+    tier: small
+    replicas: 1

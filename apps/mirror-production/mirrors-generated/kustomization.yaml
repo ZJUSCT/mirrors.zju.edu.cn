@@ -76,6 +76,7 @@ resources:
   - influxdata.yaml
   - ius.yaml
   - jenkins.yaml
+  - julia-releases.yaml
   - kali.yaml
   - kali-images.yaml
   - kaos.yaml
@@ -154,6 +155,7 @@ resources:
   - tailscale.yaml
   - termux.yaml
   - termux-its-pointless.yaml
+  - terra.yaml
   - tex-historic-archive.yaml
   - tlpretest.yaml
   - trisquel.yaml

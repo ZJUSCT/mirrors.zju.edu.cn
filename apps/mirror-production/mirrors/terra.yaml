@@ -1,0 +1,26 @@
+metadata:
+  name: terra
+info:
+  description: Terra RPM 软件仓库
+  upstream: s3://repos/
+sync:
+  type: s3
+  interval: 5m
+  timeout: 12h
+  ipv6: false
+  s3:
+    endpoint_url: https://fly.storage.tigris.dev
+    extra_args:
+      - --s3-force-path-style=false
+      - --filter
+      - '+ /terra*/**'
+      - --filter
+      - '+ /appstream/terra*/**'
+      - --filter
+      - '- **'
+storage:
+  size: 5Ti
+publish:
+  http:
+    tier: standard
+    replicas: 2

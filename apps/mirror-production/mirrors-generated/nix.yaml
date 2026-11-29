@@ -8,7 +8,7 @@ metadata:
 spec:
   info:
     description: Nix 包管理器发布文件
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/nix/
+    upstream: s3://nix-releases/nix/
   sync:
     interval: 24h
     retryInterval: 15m
@@ -17,7 +17,6 @@ spec:
     keepJobs: 1
     podTemplate:
       spec:
-        # 仅用于 WaitForFirstConsumer PVC 的首次落盘；PV 绑定后应从清单移除
         nodeSelector:
           kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
@@ -53,33 +52,29 @@ spec:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
         containers:
-          - name: rsync
-            image: ghcr.io/zjusct/rsync:latest
+          - name: rclone
+            image: docker.io/rclone/rclone:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [rclone]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
-              - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/nix/
+              - sync
+              - ':s3,provider=AWS:nix-releases/nix/'
               - /data/
+              - --config=/dev/null
+              - --use-server-modtime
+              - --modify-window=1ns
+              - --transfers=8
+              - --stats=30s
+              - --stats-one-line
+              - --log-level=INFO
+              - --s3-region=eu-west-1
+              - --s3-use-dual-stack
+              - --bind=::0
             volumeMounts:
               - name: tmp
                 mountPath: /tmp

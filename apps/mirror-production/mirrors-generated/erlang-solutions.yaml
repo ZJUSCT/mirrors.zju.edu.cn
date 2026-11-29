@@ -8,18 +8,15 @@ metadata:
 spec:
   info:
     description: Erlang Solutions 软件包仓库
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/erlang-solutions/
+    upstream: s3://binaries2.erlang-solutions.com/
   sync:
     interval: 24h
     retryInterval: 15m
-    timeout: 72h
+    timeout: 24h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:
       spec:
-        # 仅用于 WaitForFirstConsumer PVC 的首次落盘；PV 绑定后应从清单移除
-        nodeSelector:
-          kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
           runAsNonRoot: true
           runAsUser: 65532
@@ -53,33 +50,31 @@ spec:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
         containers:
-          - name: rsync
-            image: ghcr.io/zjusct/rsync:latest
+          - name: rclone
+            image: docker.io/rclone/rclone:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [rclone]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
-              - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/erlang-solutions/
+              - sync
+              - ':s3,provider=AWS:binaries2.erlang-solutions.com/'
               - /data/
+              - --config=/dev/null
+              - --use-server-modtime
+              - --modify-window=1ns
+              - --transfers=8
+              - --stats=30s
+              - --stats-one-line
+              - --log-level=INFO
+              - --s3-region=eu-west-2
+              - --filter
+              - '- /logs/**'
+              - --filter
+              - '- /cflog/**'
             volumeMounts:
               - name: tmp
                 mountPath: /tmp
@@ -101,8 +96,9 @@ spec:
       accessModes: [ReadWriteOnce]
       resources:
         requests:
-          storage: 8Gi
+          storage: 64Gi
       volumeMode: Filesystem
+      volumeName: pvc-d9f5af76-a358-45c4-973d-e82b0d20b662
     volumeSnapshotClassName: openebs-zfs-snapshot
     retention: 1
   publish:
