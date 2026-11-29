@@ -1,14 +1,15 @@
+# 从 MongoDB 的 AWS S3 桶同步 apt/、yum/ 和 zypper/，分别提供 Debian、RPM 和 SUSE 软件包。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
-  name: rudder
+  name: mongodb
   namespace: mirror-production
   labels:
     app.kubernetes.io/name: falcon
 spec:
   info:
-    description: Rudder 配置管理平台软件仓库
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/rudder/
+    description: MongoDB 数据库软件仓库
+    upstream: s3://repo.mongodb.org/
   sync:
     interval: 24h
     retryInterval: 15m
@@ -17,7 +18,6 @@ spec:
     keepJobs: 1
     podTemplate:
       spec:
-        # 仅用于 WaitForFirstConsumer PVC 的首次落盘；PV 绑定后应从清单移除
         nodeSelector:
           kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
@@ -26,7 +26,6 @@ spec:
           seccompProfile:
             type: RuntimeDefault
         initContainers:
-          # 只初始化同步卷根目录的 owner；QFM 使用独立的同步 UID。
           - name: init-sync-volume
             image: busybox:1.37
             imagePullPolicy: Always
@@ -53,33 +52,24 @@ spec:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
         containers:
-          - name: rsync
-            image: ghcr.io/zjusct/rsync:latest
+          - name: rclone
+            image: docker.io/rclone/rclone:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [sh, -ec]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
-              - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/rudder/
-              - /data/
+              - |
+                for prefix in apt yum zypper; do
+                  rclone sync ":s3,provider=AWS:repo.mongodb.org/$prefix" "/data/$prefix" \
+                    --config=/dev/null --bind=::0 --s3-region=us-east-1 --s3-use-dual-stack \
+                    --transfers=8 --use-server-modtime --modify-window=1ns --stats=30s --stats-one-line -v \
+                    --exclude '**/mongodb-org/testing/**' \
+                    --exclude '**/mongodb-org/development/**'
+                done
             volumeMounts:
               - name: tmp
                 mountPath: /tmp
@@ -101,7 +91,7 @@ spec:
       accessModes: [ReadWriteOnce]
       resources:
         requests:
-          storage: 16Gi
+          storage: 3Ti
       volumeMode: Filesystem
     volumeSnapshotClassName: openebs-zfs-snapshot
     retention: 1
@@ -162,7 +152,7 @@ spec:
                 - name: tmp
                   mountPath: /tmp
                 - name: mirror-data
-                  mountPath: /usr/share/nginx/html/rudder
+                  mountPath: /usr/share/nginx/html/mongodb
                   readOnly: true
           volumes:
             - name: nginx-conf

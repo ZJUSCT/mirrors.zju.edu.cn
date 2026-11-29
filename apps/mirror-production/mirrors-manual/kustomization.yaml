@@ -5,13 +5,22 @@ resources:
   - crates.io-index.git.yaml
   - crates.io-index.yaml
   - crates.io.yaml
+  - elasticstack.yaml
   - elpa.yaml
+  - github-raw.yaml
   - homebrew.yaml
   - homebrew-bottles.yaml
   - incus.yaml
   - libnvidia-container.yaml
+  - llvm-apt.yaml
+  - mongodb.yaml
   - nix-channels.yaml
+  - openmediavault.yaml
   - pypi.yaml
+  - ros.yaml
+  - ros2.yaml
   - rosdistro.yaml
+  - rudder.yaml
+  - tailscale.yaml
   - winget-fonts.yaml
   - winget-source.yaml

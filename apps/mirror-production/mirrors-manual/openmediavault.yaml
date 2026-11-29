@@ -1,0 +1,245 @@
+# 通过 GitHub Contents API 和 Release 元数据发现 OMV 与 OMV Extras 的套件和架构。
+# OMV 主仓库写入 /data/packages/，/data/public 指向同一目录。
+# OMV Extras 写入 /data/openmediavault-plugin-developers/，并同步签名公钥。
+# https://docs.openmediavault.org/en/stable/installation/on_debian.html
+apiVersion: mirrors.zjusct.io/v1alpha1
+kind: Mirror
+metadata:
+  name: openmediavault
+  namespace: mirror-production
+  labels:
+    app.kubernetes.io/name: falcon
+spec:
+  info:
+    description: OpenMediaVault 网络存储系统软件仓库
+    upstream: https://packages.openmediavault.org/public/
+  sync:
+    interval: 24h
+    retryInterval: 15m
+    timeout: 24h
+    failureRetryLimit: 3
+    keepJobs: 1
+    podTemplate:
+      spec:
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          seccompProfile:
+            type: RuntimeDefault
+        initContainers:
+          - name: init-sync-volume
+            image: busybox:1.37
+            imagePullPolicy: Always
+            command: [sh, /init/init-sync-volume.sh]
+            env:
+              - name: SYNC_UID
+                value: "65532"
+            securityContext:
+              runAsUser: 0
+              runAsGroup: 0
+              runAsNonRoot: false
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+                add: [CHOWN]
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: sync-volume-init
+                mountPath: /init
+                readOnly: true
+            resources:
+              requests: {cpu: 10m, memory: 16Mi}
+              limits: {cpu: 100m, memory: 32Mi}
+        containers:
+          - name: apt-sync
+            image: ustcmirror/apt-sync:latest
+            imagePullPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            command: [python3, -c]
+            args:
+              - |
+                import importlib.util
+                import os
+                from pathlib import Path
+                import re
+                import shutil
+                import requests
+
+                spec = importlib.util.spec_from_file_location("apt_sync", "/usr/local/lib/tunasync/apt-sync.py")
+                apt_sync = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(apt_sync)
+
+                TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+                OMV_APT = "https://openmediavault.github.io/packages"
+                OMV_GH = "https://api.github.com/repos/openmediavault/packages/contents/dists"
+                EXTRAS_APT = "https://openmediavault-plugin-developers.github.io/packages/debian"
+                EXTRAS_GH = "https://api.github.com/repos/openmediavault-plugin-developers/packages/contents/debian/dists"
+                EXTRAS_KEY = f"{EXTRAS_APT}/omvextras2026.asc"
+
+                sess = requests.Session()
+
+                def sync_github_apt(apt_url: str, gh_url: str, dest: Path):
+                    dest.mkdir(parents=True, exist_ok=True)
+                    r = sess.get(gh_url, headers={"Accept": "application/vnd.github+json"}, timeout=(10, 30))
+                    r.raise_for_status()
+                    suites = sorted(
+                        item["name"]
+                        for item in r.json()
+                        if item.get("type") == "dir" and TOKEN_RE.fullmatch(item.get("name", ""))
+                    )
+                    if not suites:
+                        raise RuntimeError(f"no suites discovered from {gh_url}")
+
+                    deb_set = {}
+                    failed = []
+                    synced_targets = 0
+                    for suite in suites:
+                        rel = sess.get(f"{apt_url}/dists/{suite}/Release", timeout=(10, 30))
+                        if rel.status_code == 404:
+                            continue
+                        rel.raise_for_status()
+                        fields = dict(re.findall(r"^([A-Za-z][A-Za-z-]*):[ \t]*(.*)$", rel.text, re.M))
+                        comps = fields.get("Components", "").split()
+                        arches = fields.get("Architectures", "").split()
+                        if not comps or not arches or not all(TOKEN_RE.fullmatch(x) for x in comps + arches):
+                            raise RuntimeError(f"unexpected Release fields in {suite}: {fields}")
+                        for comp in comps:
+                            for arch in arches:
+                                if f"{comp}/binary-{arch}/Packages" not in rel.text:
+                                    continue
+                                synced_targets += 1
+                                if apt_sync.apt_mirror(apt_url, suite, comp, arch, dest, deb_set=deb_set) != 0:
+                                    failed.append((suite, comp, arch))
+
+                    if synced_targets == 0:
+                        raise RuntimeError(f"no valid APT index found under {apt_url}")
+                    if failed:
+                        raise RuntimeError(f"failed APT targets for {apt_url}: {failed}")
+                    apt_sync.apt_delete_old_debs(dest, deb_set, dry_run=False)
+
+                sync_github_apt(OMV_APT, OMV_GH, Path("/data/packages"))
+
+                # public 与 packages 上游当前互为重定向，保持 relative symlink 避免占用双倍磁盘空间。
+                public = Path("/data/public")
+                if not (public.is_symlink() and os.readlink(public) == "packages"):
+                    if public.is_symlink() or public.is_file():
+                        public.unlink()
+                    elif public.is_dir():
+                        shutil.rmtree(public)
+                    os.symlink("packages", public)
+
+                extras_dir = Path("/data/openmediavault-plugin-developers")
+                extras_dir.mkdir(parents=True, exist_ok=True)
+                key_resp = sess.get(EXTRAS_KEY, timeout=(10, 30))
+                key_resp.raise_for_status()
+                if not key_resp.content:
+                    raise RuntimeError("empty response for omvextras2026.asc")
+                tmp_key = extras_dir / "._syncing_.omvextras2026.asc"
+                tmp_key.write_bytes(key_resp.content)
+                os.replace(tmp_key, extras_dir / "omvextras2026.asc")
+
+                sync_github_apt(EXTRAS_APT, EXTRAS_GH, extras_dir)
+            env:
+              - name: HOME
+                value: /tmp
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: tmp
+                mountPath: /tmp
+            resources:
+              requests: {cpu: 500m, memory: 512Mi}
+              limits: {cpu: "4", memory: 4Gi}
+        volumes:
+          - name: sync-volume-init
+            configMap:
+              name: sync-volume-init
+          - name: tmp
+            emptyDir: {}
+  storage:
+    syncStorageClassName: zfs-hdd-retain-wffc
+    publishStorageClassName: zfs-hdd-delete-immediate
+    pvcTemplate:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 4Gi
+      volumeMode: Filesystem
+      volumeName: pvc-f1f15300-faf4-4a98-81fb-914b95b184d8
+    volumeSnapshotClassName: openebs-zfs-snapshot
+    retention: 1
+  publish:
+    aliases:
+      - path: /OpenMediaVault
+    http:
+      replicas: 1
+      podTemplate:
+        metadata:
+          annotations:
+            reloader.stakater.com/auto: "true"
+        spec:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: nginx
+              image: registry.mirrors.zjusct.io/docker.io/nginx/nginx-unprivileged:mainline-otel
+              imagePullPolicy: Always
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+                readOnlyRootFilesystem: true
+              ports:
+                - containerPort: 8080
+                  name: http
+              startupProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 2
+                timeoutSeconds: 2
+                failureThreshold: 30
+              readinessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 5
+                timeoutSeconds: 2
+                failureThreshold: 3
+              livenessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 10
+                timeoutSeconds: 2
+                failureThreshold: 6
+              resources:
+                requests: {cpu: "10m", memory: 32Mi}
+                limits: {cpu: "4", memory: 256Mi}
+              volumeMounts:
+                - name: nginx-conf
+                  mountPath: /etc/nginx/nginx.conf
+                  subPath: nginx.conf
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                - name: mirror-data
+                  mountPath: /usr/share/nginx/html/openmediavault
+                  readOnly: true
+          volumes:
+            - name: nginx-conf
+              configMap:
+                name: nginx-conf
+            - name: tmp
+              # 目录缓存上限 512Mi，额外空间用于正在填充的响应及其他临时文件。
+              emptyDir:
+                sizeLimit: 1Gi

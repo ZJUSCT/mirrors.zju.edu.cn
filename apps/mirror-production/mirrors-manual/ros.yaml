@@ -1,18 +1,20 @@
+# 从 OSUOSL 的 ros-main 模块同步 ROS 1 归档，发布路径为 /ros/ubuntu/。
+# ROS 1 于 2025-05-31 结束支持。https://www.ros.org/blog/noetic-eol/
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
-  name: ros2
+  name: ros
   namespace: mirror-production
   labels:
     app.kubernetes.io/name: falcon
 spec:
   info:
-    description: ROS 2 Ubuntu 软件包仓库
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/ros2/
+    description: ROS 1 软件包归档
+    upstream: rsync://rsync.osuosl.org/ros-main/
   sync:
-    interval: 12h
+    interval: 24h
     retryInterval: 15m
-    timeout: 12h
+    timeout: 24h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:
@@ -23,7 +25,6 @@ spec:
           seccompProfile:
             type: RuntimeDefault
         initContainers:
-          # 只初始化同步卷根目录的 owner；QFM 使用独立的同步 UID。
           - name: init-sync-volume
             image: busybox:1.37
             imagePullPolicy: Always
@@ -58,25 +59,16 @@ spec:
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [sh, -c]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
-              - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/ros2/
-              - /data/
+              - |
+                set -eu
+                mkdir -p /data/ubuntu
+                exec rsync -aH -6 --no-o --no-g --stats -h --itemize-changes \
+                  --partial-dir=.rsync-partial --filter='P .rsync-partial/' \
+                  --exclude=.~tmp~/ --delete --delete-excluded --safe-links \
+                  --timeout=120 --contimeout=120 \
+                  rsync://rsync.osuosl.org/ros-main/ /data/ubuntu/
             volumeMounts:
               - name: tmp
                 mountPath: /tmp
@@ -98,9 +90,9 @@ spec:
       accessModes: [ReadWriteOnce]
       resources:
         requests:
-          storage: 500Gi
+          storage: 300Gi
       volumeMode: Filesystem
-      volumeName: pvc-3b830a60-0726-4929-9b70-5d806ffc6055
+      volumeName: pvc-eccd9bf7-bbe6-4d04-9917-aec034c1ef99
     volumeSnapshotClassName: openebs-zfs-snapshot
     retention: 1
   publish:
@@ -151,7 +143,7 @@ spec:
                 failureThreshold: 6
               resources:
                 requests: {cpu: "10m", memory: 32Mi}
-                limits: {cpu: "4", memory: 1Gi}
+                limits: {cpu: "4", memory: 256Mi}
               volumeMounts:
                 - name: nginx-conf
                   mountPath: /etc/nginx/nginx.conf
@@ -160,7 +152,7 @@ spec:
                 - name: tmp
                   mountPath: /tmp
                 - name: mirror-data
-                  mountPath: /usr/share/nginx/html/ros2
+                  mountPath: /usr/share/nginx/html/ros
                   readOnly: true
           volumes:
             - name: nginx-conf

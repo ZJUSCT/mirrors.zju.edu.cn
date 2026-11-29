@@ -1,32 +1,31 @@
+# 将 OSUOSL 的 ros2-main、ros2-fedora-main 和 ros2-rhel-main 分别同步到 ubuntu/、fedora/ 和 rhel/。
+# 上游镜像指南建议每 6 至 12 小时同步，并预留至少 500 GB。
+# https://docs.ros.org/en/rolling/Get-Started/Installation/ROS-2-Mirrors.html
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
-  name: mongodb
+  name: ros2
   namespace: mirror-production
   labels:
     app.kubernetes.io/name: falcon
 spec:
   info:
-    description: MongoDB 数据库软件仓库
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/mongodb/
+    description: ROS 2 软件包仓库（Ubuntu / Fedora / RHEL）
+    upstream: rsync://rsync.osuosl.org/ros2-main/
   sync:
-    interval: 24h
+    interval: 12h
     retryInterval: 15m
-    timeout: 72h
+    timeout: 12h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:
       spec:
-        # 仅用于 WaitForFirstConsumer PVC 的首次落盘；PV 绑定后应从清单移除
-        nodeSelector:
-          kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
           runAsNonRoot: true
           runAsUser: 65532
           seccompProfile:
             type: RuntimeDefault
         initContainers:
-          # 只初始化同步卷根目录的 owner；QFM 使用独立的同步 UID。
           - name: init-sync-volume
             image: busybox:1.37
             imagePullPolicy: Always
@@ -61,25 +60,22 @@ spec:
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [sh, -c]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
-              - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/mongodb/
-              - /data/
+              - |
+                set -eu
+                sync_one() {
+                  sub="$1"; url="$2"
+                  echo "=== syncing /data/$sub from $url ==="
+                  mkdir -p "/data/$sub"
+                  rsync -aH -6 --no-o --no-g --stats -h --itemize-changes \
+                    --partial-dir=.rsync-partial --filter='P .rsync-partial/' \
+                    --exclude=.~tmp~/ --delete --delete-excluded --safe-links \
+                    --timeout=120 --contimeout=120 "$url" "/data/$sub/"
+                }
+                sync_one ubuntu rsync://rsync.osuosl.org/ros2-main/
+                sync_one fedora rsync://rsync.osuosl.org/ros2-fedora-main/
+                sync_one rhel   rsync://rsync.osuosl.org/ros2-rhel-main/
             volumeMounts:
               - name: tmp
                 mountPath: /tmp
@@ -101,8 +97,9 @@ spec:
       accessModes: [ReadWriteOnce]
       resources:
         requests:
-          storage: 832Gi
+          storage: 500Gi
       volumeMode: Filesystem
+      volumeName: pvc-3b830a60-0726-4929-9b70-5d806ffc6055
     volumeSnapshotClassName: openebs-zfs-snapshot
     retention: 1
   publish:
@@ -153,7 +150,7 @@ spec:
                 failureThreshold: 6
               resources:
                 requests: {cpu: "10m", memory: 32Mi}
-                limits: {cpu: "4", memory: 256Mi}
+                limits: {cpu: "4", memory: 1Gi}
               volumeMounts:
                 - name: nginx-conf
                   mountPath: /etc/nginx/nginx.conf
@@ -162,7 +159,7 @@ spec:
                 - name: tmp
                   mountPath: /tmp
                 - name: mirror-data
-                  mountPath: /usr/share/nginx/html/mongodb
+                  mountPath: /usr/share/nginx/html/ros2
                   readOnly: true
           volumes:
             - name: nginx-conf

@@ -595,6 +595,26 @@ OSTree 仓库使用 `ostree pull --mirror` 同步，适用于 Fedora Atomic Desk
 - `content_url` 指定独立的内容地址，支持 `mirrorlist=<url>`；每轮同步时写入 remote 的 `contenturl`，未配置时移除该项；
 - ostree 没有强制 IPv6 的命令行选项，地址族由网络库根据 DNS 解析结果选择。
 
+### 同步工具：apt-sync / yum-sync
+
+在 `mirrors/` 中把 `info.upstream` 设为仓库地址，并按仓库类型填写 `sync`：
+
+- APT 使用 `type: apt-sync`，在 `apt_sync.suites` 列出要同步的发行版。组件和架构由 `Release` 提供。版本可从目录索引（`@html`）或发行版代号清单（`@debian`、`@ubuntu`、`@linuxmint`）发现。
+- YUM 使用 `type: yum-sync`，在 `yum_sync.repo_name` 指定本地仓库路径。用 `os_versions`、`components` 和 `arches` 展开 URL 中的占位符，版本可以写成 `8-10` 或 `@html`。每个目标通过 `repomd.xml` 确认，由 `dnf reposync` 同步软件包和仓库元数据。
+
+两种模板都支持用 `dest` 指定同步目录、用 `files` 下载签名公钥等附属文件、用 `extra_args` 传递参数。APT 会在所有目标同步成功后清理旧包。模板默认绑定 IPv6，使用 IPv4 的上游设 `sync.ipv6: false`。
+
+使用 `--dry-run` 查看将要同步的仓库：
+
+```sh
+python3 apps/mirror-production/configs/repo-sync/apt-sync-wrapper.py --dry-run \
+  --url=https://storage.googleapis.com/bazel-apt/ --suite=stable
+python3 apps/mirror-production/configs/repo-sync/yum-sync-wrapper.py --dry-run \
+  --url-template=https://repository.rudder.io/rpm/latest/RHEL_9/ --repo-name=rudderlatest-RHEL_9
+```
+
+多仓库镜像可以在 `mirrors-manual/` 配置多个同步容器。例如 Rudder 分别用 APT 和 YUM 容器同步同一工作卷，两个容器都从 `repo-sync-scripts` ConfigMap 挂载 `/scripts`。
+
 ### 同步工具：[git](https://github.com/git/git)
 
 TODO

@@ -1,32 +1,33 @@
+# APT 仓库与公钥写入 apt/latest/。RPM 仓库使用 rpm/rudderlatest-RHEL_<ver>/，
+# 从 RHEL 9 起发现可用版本，并保留上游 .xml.zst 元数据。
+# 旧版 APT 和 RPM 仓库保留在各自的版本目录下。
+# https://docs.rudder.io/reference/current/installation/server/debian.html
+# https://docs.rudder.io/reference/current/installation/server/rhel.html
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
-  name: github-raw
+  name: rudder
   namespace: mirror-production
   labels:
     app.kubernetes.io/name: falcon
 spec:
   info:
-    description: 选定 GitHub 仓库原始文件的镜像
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/github-raw/
+    description: Rudder 配置管理平台软件仓库
+    upstream: https://repository.rudder.io/
   sync:
     interval: 24h
     retryInterval: 15m
-    timeout: 72h
+    timeout: 24h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:
       spec:
-        # 仅用于 WaitForFirstConsumer PVC 的首次落盘；PV 绑定后应从清单移除
-        nodeSelector:
-          kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
           runAsNonRoot: true
           runAsUser: 65532
           seccompProfile:
             type: RuntimeDefault
         initContainers:
-          # 只初始化同步卷根目录的 owner；QFM 使用独立的同步 UID。
           - name: init-sync-volume
             image: busybox:1.37
             imagePullPolicy: Always
@@ -52,39 +53,71 @@ spec:
             resources:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
-        containers:
-          - name: rsync
-            image: ghcr.io/zjusct/rsync:latest
+          - name: apt-sync
+            image: ustcmirror/apt-sync:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [python3, /scripts/apt-sync-wrapper.py]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
+              - --url=https://repository.rudder.io/apt/latest
+              - --dest=apt/latest
+              - --suite=@html
+              - --component=@auto
+              - --arch=@auto
+              - --file=https://repository.rudder.io/apt/rudder_apt_key.gpg:apt/rudder_apt_key.gpg
+              - --skip-missing-index
               - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/github-raw/
-              - /data/
+            env:
+              - name: HOME
+                value: /tmp
             volumeMounts:
-              - name: tmp
-                mountPath: /tmp
               - name: sync-data
                 mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
+            resources:
+              requests: {cpu: 500m, memory: 512Mi}
+              limits: {cpu: "4", memory: 4Gi}
+        containers:
+          - name: yum-sync
+            image: ustcmirror/yum-sync:latest
+            imagePullPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            command: [python3, /scripts/yum-sync-wrapper.py]
+            args:
+              - --url-template=https://repository.rudder.io/rpm/latest/RHEL_@{os_ver}/
+              - --dest=rpm
+              - --repo-name=rudderlatest-RHEL_@{os_ver}
+              - --os-version=@html
+              - --min-os-version=9
+              - --file=https://repository.rudder.io/rpm/rudder_rpm_key.pub:rpm/rudder_rpm_key.pub
+              - --delete
+            env:
+              - name: HOME
+                value: /tmp
+              - name: TMPDIR
+                value: /tmp
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
+              - name: var-tmp
+                mountPath: /var/tmp
             resources:
               requests: {cpu: 500m, memory: 512Mi}
               limits: {cpu: "4", memory: 4Gi}
@@ -92,7 +125,13 @@ spec:
           - name: sync-volume-init
             configMap:
               name: sync-volume-init
+          - name: repo-sync-scripts
+            configMap:
+              name: repo-sync-scripts
+              defaultMode: 0444
           - name: tmp
+            emptyDir: {}
+          - name: var-tmp
             emptyDir: {}
   storage:
     syncStorageClassName: zfs-hdd-retain-wffc
@@ -101,8 +140,9 @@ spec:
       accessModes: [ReadWriteOnce]
       resources:
         requests:
-          storage: 4Gi
+          storage: 16Gi
       volumeMode: Filesystem
+      volumeName: pvc-44bf85af-ae86-4bba-8a29-159b44cde596
     volumeSnapshotClassName: openebs-zfs-snapshot
     retention: 1
   publish:
@@ -162,7 +202,7 @@ spec:
                 - name: tmp
                   mountPath: /tmp
                 - name: mirror-data
-                  mountPath: /usr/share/nginx/html/github-raw
+                  mountPath: /usr/share/nginx/html/rudder
                   readOnly: true
           volumes:
             - name: nginx-conf
