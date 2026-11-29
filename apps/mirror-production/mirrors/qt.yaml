@@ -2,13 +2,12 @@ metadata:
   name: qt
 info:
   description: Qt 跨平台应用开发框架的发布与在线安装仓库
-  # upstream: rsync://master.qt.io/qt-all/ # Qt 自有域名提供的完整公开 rsync 模块 # too slow(peak 50Mb/s, 2026-9-20)
-  upstream: rsync://mirrors.nju.edu.cn/qt/ # 2026-09-20
+  upstream: rsync://master.qt.io/qt-all/
 sync:
   type: rsync
   ipv6: false
-  interval: 6h
-  timeout: 6h
+  interval: 4h
+  timeout: 12h
 storage:
   size: 4Ti
   volumeName: pvc-02fa2ed7-86a8-4959-990d-0917cccfd885
@@ -18,17 +17,23 @@ publish:
     replicas: 1
 comment:
   official:
-    surveyed_at: 2026-09-18
+    surveyed_at: '2026-11-26'
     docs:
       - https://www.qt.io/
       - https://download.qt.io/
       - https://download.qt.io/static/mirrorlist/
+      - https://wiki.qt.io/Mirror_howto
     policy:
       - 官方下载树包含正式发布、开发版本、在线安装仓库、快照及历史归档等内容。
-      - 官方未说明建议的同步间隔；完整 qt-all 模块当前约为 3.01TB。
+      - 官方 Mirror howto 建议同步间隔为 4 小时（`master.qt.io::qt-all`）；因国际链路带宽约 4.6 MiB/s，timeout 设为 12h 以容纳较大版本更新。
   upstreams:
     - url: rsync://master.qt.io/qt-all/
       stack: ipv4
-      surveyed_at: 2026-09-18
+      status: selected
+      surveyed_at: '2026-11-26'
       metrics: IPv4 RTT 约 284ms、4.6MiB/s
-      note: Qt 自有域名提供的完整公开 rsync 模块；当日时间戳正常，无额外 MOTD。
+      note: Qt 自有域名提供的完整公开 rsync 模块；2026-11-26 只读 dry-run 耗时约 36.5 分钟（443,819 文件 / 3.28T，0 删除，+319 文件 / 41.10G 待追平）。
+    - url: rsync://mirrors.nju.edu.cn/qt/
+      stack: dual
+      surveyed_at: '2026-09-20'
+      note: 曾用 NJU 种子与上游；同步稳定但常需排队等待，已切回官方 master.qt.io。

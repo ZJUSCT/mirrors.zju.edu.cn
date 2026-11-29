@@ -8,7 +8,7 @@ metadata:
 spec:
   info:
     description: OpenBSD 操作系统与软件包
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/OpenBSD/
+    upstream: rsync://openbsd.mirror.constant.com/openbsd/
   sync:
     interval: 24h
     retryInterval: 15m
@@ -78,7 +78,7 @@ spec:
               - --safe-links
               - --timeout=120
               - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/OpenBSD/
+              - rsync://openbsd.mirror.constant.com/openbsd/
               - /data/
             volumeMounts:
               - name: tmp

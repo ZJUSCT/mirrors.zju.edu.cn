@@ -10,7 +10,7 @@ sync:
   ftpsync:
     archive: security
 storage:
-  size: 300Gi
+  size: 512Gi
   volumeName: pvc-7a1a5bb6-301d-43c1-b493-01ba49ea3b07
 publish:
   http:

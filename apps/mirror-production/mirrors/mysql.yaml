@@ -20,6 +20,8 @@ sync:
       - --yum-packages
       # 上游 Packages / repodata 存在大量已从 pool 删除但索引未移除的 EOL 旧包（740+ 项返回 404）
       - --ignore-nonexist
+      # Akamai 各边缘节点的目录索引更新时间不同，增量同步保留本地已有文件。
+      - --no-delete
 storage:
   size: 5Ti
 publish:
@@ -41,7 +43,7 @@ comment:
     surveyed_at: '2026-11-24'
     status: selected
     metrics: 's1 实测 IPv6 单流 10.1 MB/s、8 并发 121 MB/s；全树约 132,950 个对象 / 3.52 TiB'
-    note: '官方 Akamai NetStorage HTTPS 源；实测 --parser nginx 可解析但受目录截断与陈旧目录缓存影响，必须配合 --apt-packages --yum-packages（dry-run 误删从 629 降至仅 7 项废弃 yumw/mysql-tools-preview/suse）；因上游索引含大量已删 EOL 包的悬空 404 引用且 YUM repodata 轮换删除超百项，需加 --ignore-nonexist 与 max_delete=2000；存储已从 2316Gi 扩至 5Ti 容纳全量。'
+    note: 使用 APT 和 YUM 元数据补充目录索引。增量同步保留本地已有文件，5Ti PVC 用于完整镜像。
   - url: rsync://rsync.mirrors.ustc.edu.cn/mysql-repo/
     surveyed_at: '2026-10-07'
     status: rejected

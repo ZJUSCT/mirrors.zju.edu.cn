@@ -2,13 +2,16 @@ metadata:
   name: solus
 info:
   description: Solus Linux 软件仓库
-  upstream: rsync://mirrors.tuna.tsinghua.edu.cn/solus/
+  upstream: rsync://packages.getsol.us/soluspackages/
 sync:
   type: rsync
   interval: 24h
   timeout: 336h
   nodeSelector:
     kubernetes.io/hostname: s1.mirrors.zjusct.io
+  rsync:
+    extra_args:
+      - --filter=P /images/
 storage:
   size: 2984Gi
 publish:
@@ -37,15 +40,13 @@ comment:
     - 因此当前保持暂停。可由最终处理选择保留 images 为静态归档并在 rsync 明确设置接收端删除保护、仅更新三分支，或单独设计 ISO 同步与目录映射；在范围策略落实前不批准整根切源。后续仍需完整 dry-run、删除审阅、实际同步和
       HTTP 索引/包下载验证。
   upstreams:
-  - url: rsync://mirrors.tuna.tsinghua.edu.cn/solus/
-    stack: dual
-    status: selected
-    surveyed_at: '2026-10-04'
-    note: 初始化 solus-sync-1791038403 已成功；根含三分支软件仓库及额外历史 images 树。
   - url: rsync://packages.getsol.us/soluspackages/
     stack: dual
-    status: candidate
+    status: selected
+    surveyed_at: '2026-11-28'
+    note: 官方双栈匿名 rsync 源，同步 polaris/shannon/unstable 软件包分支；通过 --filter=P /images/ 保留既有的历史 ISO 归档。
+  - url: rsync://mirrors.tuna.tsinghua.edu.cn/solus/
+    stack: dual
+    status: fallback
     surveyed_at: '2026-10-04'
-    note: 匿名双栈列目录成功；软件包布局与官方 CDN 索引摘要吻合，但缺失 TUNA 的 images 树，整根切换暂不通过。
-  bootstrap:
-    note: 初始化成功，保持暂停；需明确处理 TUNA 独有的历史 images 目录，防止切源自动删除46个 ISO及辅助文件。
+    note: 原 TUNA 初始化上游，已完成底包引导。

@@ -113,7 +113,7 @@ spec:
       accessModes: [ReadWriteOnce]
       resources:
         requests:
-          storage: 300Gi
+          storage: 512Gi
       volumeMode: Filesystem
       volumeName: pvc-7a1a5bb6-301d-43c1-b493-01ba49ea3b07
     volumeSnapshotClassName: openebs-zfs-snapshot

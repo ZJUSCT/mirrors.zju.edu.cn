@@ -8,7 +8,7 @@ metadata:
 spec:
   info:
     description: Proxmox 各产品的公开软件仓库、安装镜像与容器模板
-    upstream: rsync://mirrors.nju.edu.cn/proxmox/
+    upstream: https://download.proxmox.com/
   sync:
     interval: 8h
     retryInterval: 15m
@@ -50,38 +50,44 @@ spec:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
         containers:
-          - name: rsync
-            image: ghcr.io/zjusct/rsync:latest
+          - name: tsumugu
+            image: ghcr.io/zjusct/tsumugu:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [tsumugu]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
-              - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.nju.edu.cn/proxmox/
+              - sync
+              - --parser
+              - nginx
+              - --threads
+              - '4'
+              - --max-delete
+              - '500'
+              - --parser-match
+              - 'fallback:^/iso/$'
+              - --timezone
+              - '0'
+              - --trust-mtime-from-parser
+              - --ignore-nonexist
+              - --exclusion-v2
+              - --exclude
+              - ^/temp(/|$)
+              - --exclude
+              - ^/iso/index\.html$
+              - 'https://download.proxmox.com/'
               - /data/
+            env:
+              - name: BIND_ADDRESS
+                value: "::"
             volumeMounts:
-              - name: tmp
-                mountPath: /tmp
               - name: sync-data
                 mountPath: /data
+              - name: tmp
+                mountPath: /tmp
             resources:
               requests: {cpu: 500m, memory: 512Mi}
               limits: {cpu: "4", memory: 4Gi}

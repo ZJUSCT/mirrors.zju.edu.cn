@@ -8,11 +8,11 @@ metadata:
 spec:
   info:
     description: Qt 跨平台应用开发框架的发布与在线安装仓库
-    upstream: rsync://mirrors.nju.edu.cn/qt/
+    upstream: rsync://master.qt.io/qt-all/
   sync:
-    interval: 6h
+    interval: 4h
     retryInterval: 15m
-    timeout: 6h
+    timeout: 12h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:
@@ -74,7 +74,7 @@ spec:
               - --safe-links
               - --timeout=120
               - --contimeout=120
-              - rsync://mirrors.nju.edu.cn/qt/
+              - rsync://master.qt.io/qt-all/
               - /data/
             volumeMounts:
               - name: tmp
