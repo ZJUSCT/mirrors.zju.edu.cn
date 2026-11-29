@@ -25,7 +25,7 @@ import yaml
 from jinja2 import Environment, FileSystemLoader
 
 HERE = Path(__file__).resolve().parent
-KNOWN_TYPES = {"rsync", "ftpsync", "qfm", "tsumugu", "ostree", "apt-sync"}
+KNOWN_TYPES = {"rsync", "ftpsync", "qfm", "tsumugu", "ostree", "apt-sync", "yum-sync"}
 TIERS = {"small", "standard", "hot"}
 QFM_MODULES = {
     "fedora-alt",
@@ -70,13 +70,13 @@ def validate(entry):
     if type(uid) is not int or not 0 < uid < 4294967295:
         problems.append("sync.uid must be a non-zero numeric UID")
     upstream = entry.get("info", {}).get("upstream", "")
-    if sync_type in ("tsumugu", "ostree", "apt-sync") and (
+    if sync_type in ("tsumugu", "ostree", "apt-sync", "yum-sync") and (
         not isinstance(upstream, str) or not re.fullmatch(r"https?://[^/\s]+(?:/[^\s]*)?", upstream)
     ):
         problems.append(f"{sync_type} upstream must be an HTTP(S) URL")
     if "ipv6" in sync and type(sync["ipv6"]) is not bool:
         problems.append("sync.ipv6 must be a boolean")
-    if sync_type == "apt-sync":
+    if sync_type in ("apt-sync", "yum-sync"):
         section = sync_type.replace("-", "_")
         options = sync.get(section)
         if not isinstance(options, dict):
@@ -87,20 +87,28 @@ def validate(entry):
                 not isinstance(dest, str) or not dest or dest.startswith("/") or ".." in dest.split("/")
             ):
                 problems.append(f"sync.{section}.dest must be a non-empty relative path")
-            suites = options.get("suites")
-            if not isinstance(suites, list) or not suites or not all(isinstance(s, str) and s for s in suites):
-                problems.append("sync.apt_sync.suites must be a non-empty list of strings")
-            list_keys = ("extra_args",)
-            bool_keys = ()
+            if sync_type == "apt-sync":
+                suites = options.get("suites")
+                if not isinstance(suites, list) or not suites or not all(isinstance(s, str) and s for s in suites):
+                    problems.append("sync.apt_sync.suites must be a non-empty list of strings")
+                list_keys = ("extra_args",)
+            else:
+                repo_name = options.get("repo_name")
+                if (
+                    not isinstance(repo_name, str)
+                    or not repo_name
+                    or repo_name in (".", "..")
+                    or repo_name.startswith("/")
+                    or ".." in repo_name.split("/")
+                ):
+                    problems.append("sync.yum_sync.repo_name must be a non-empty relative path")
+                list_keys = ("os_versions", "components", "arches", "extra_args")
             for key in list_keys:
                 vals = options.get(key)
                 if vals is not None and (
                     not isinstance(vals, list) or not all(isinstance(v, str) and v for v in vals)
                 ):
                     problems.append(f"sync.{section}.{key} must be a list of strings")
-            for key in bool_keys:
-                if key in options and type(options[key]) is not bool:
-                    problems.append(f"sync.{section}.{key} must be a boolean")
             files = options.get("files")
             if files is not None:
                 if not isinstance(files, list):

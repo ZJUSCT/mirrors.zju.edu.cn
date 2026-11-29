@@ -37,6 +37,7 @@ configMapGenerator:
     files:
       - repo_sync_common.py=configs/repo-sync/repo_sync_common.py
       - apt-sync-wrapper.py=configs/repo-sync/apt-sync-wrapper.py
+      - yum-sync-wrapper.py=configs/repo-sync/yum-sync-wrapper.py
     options:
       disableNameSuffixHash: true
       labels:
