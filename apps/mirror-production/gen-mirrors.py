@@ -3,6 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #   "jinja2",
+#   "jsonschema",
 #   "pyyaml",
 # ]
 # ///
@@ -22,16 +23,22 @@ from pathlib import Path
 
 import yaml
 from jinja2 import Environment, FileSystemLoader
+from jsonschema import Draft202012Validator
 
 HERE = Path(__file__).resolve().parent
-KNOWN_TYPES = {"rsync", "ftpsync", "qfm", "tsumugu", "ostree"}
-TIERS = {"small", "standard", "hot"}
-QFM_MODULES = {
-    "fedora-alt",
-    "fedora-archive",
-    "fedora-enchilada",
-    "fedora-epel",
-    "fedora-secondary",
+SCHEMA = yaml.safe_load((HERE / "mirror.schema.yaml").read_text())
+
+
+def schema_validator(rules):
+    schema = {"$defs": SCHEMA["$defs"], **rules}
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+COMMON_VALIDATOR = schema_validator(SCHEMA["common"])
+SYNC_VALIDATORS = {
+    sync_type: (schema_validator(rules["upstream"]), schema_validator(rules.get("sync", {})))
+    for sync_type, rules in SCHEMA["sync_types"].items()
 }
 
 env = Environment(
@@ -47,126 +54,47 @@ env.filters["ys"] = lambda v: yaml.safe_dump(
 )[1:-2].strip()
 
 
+def schema_errors(validator, value, path="$"):
+    return [
+        f"{path}{error.json_path[1:]}: {error.message}"
+        for error in validator.iter_errors(value)
+    ]
+
+
 def validate(entry):
-    name = entry.get("metadata", {}).get("name")
-    problems = []
-    if not name:
-        problems.append("missing metadata.name")
-        name = "??"
-    for field in ("info.description", "info.upstream", "sync.type",
-                  "sync.interval", "sync.timeout", "publish.http.tier"):
-        node = entry
-        for part in field.split("."):
-            if not isinstance(node, dict) or part not in node:
-                problems.append(f"missing {field}")
-                break
-            node = node[part]
-    sync = entry.get("sync", {})
-    sync_type = sync.get("type")
-    if sync_type not in KNOWN_TYPES:
-        problems.append(f"sync.type {sync_type!r} not in {sorted(KNOWN_TYPES)}")
-    uid = sync.get("uid", 65432 if sync_type == "qfm" else 65532)
-    if type(uid) is not int or not 0 < uid < 4294967295:
-        problems.append("sync.uid must be a non-zero numeric UID")
-    if sync_type == "tsumugu" or sync_type == "ostree":
-        upstream = entry.get("info", {}).get("upstream", "")
-        if not upstream.startswith(("http://", "https://")):
-            problems.append(f"{sync_type} upstream must be an HTTP(S) URL")
-    if sync_type == "ostree":
-        content_url = sync.get("ostree", {}).get("content_url")
-        if content_url is not None and (
-            not isinstance(content_url, str)
-            or not content_url.removeprefix("mirrorlist=").startswith(("http://", "https://"))
-        ):
-            problems.append(
-                "sync.ostree.content_url must be an HTTP(S) URL, optionally prefixed with mirrorlist="
-            )
-    if sync_type == "tsumugu":
-        options = sync.get("tsumugu", {})
-        for field, default, minimum in [("threads", 4, 1), ("max_delete", 100, 0)]:
-            value = options.get(field, default)
-            if type(value) is not int or value < minimum:
-                problems.append(f"sync.tsumugu.{field} must be an integer >= {minimum}")
-        if "ipv6" in sync and type(sync["ipv6"]) is not bool:
-            problems.append("sync.ipv6 must be a boolean")
-        if not isinstance(options.get("extra_args", []), list) or not all(
-            isinstance(arg, str) for arg in options.get("extra_args", [])
-        ):
-            problems.append("sync.tsumugu.extra_args must be a list of strings")
-    node_selector = sync.get("nodeSelector")
-    if node_selector is not None and (
-        not isinstance(node_selector, dict)
-        or not node_selector
-        or not all(isinstance(k, str) and isinstance(v, str)
-                   for k, v in node_selector.items())
-    ):
-        problems.append("sync.nodeSelector must be a non-empty string mapping")
-    if sync_type == "qfm":
-        module = sync.get("qfm", {}).get("module")
-        if module not in QFM_MODULES:
-            problems.append(
-                f"sync.qfm.module {module!r} not in {sorted(QFM_MODULES)}"
-            )
-        upstream = entry.get("info", {}).get("upstream", "")
-        if upstream.startswith("rsync://"):
-            _, _, upstream_path = upstream[len("rsync://"):].rstrip("/").partition("/")
-            if module in QFM_MODULES and upstream_path != module:
-                problems.append(
-                    f"info.upstream module {upstream_path!r} does not match "
-                    f"sync.qfm.module {module!r}"
-                )
-    if entry.get("publish", {}).get("http", {}).get("tier") not in TIERS:
-        problems.append(f"publish.http.tier not in {sorted(TIERS)}")
-    for i, alias in enumerate(entry.get("publish", {}).get("aliases", [])):
-        where = f"publish.aliases[{i}]"
-        if isinstance(alias, str):
-            alias = {"path": alias}
-        if not isinstance(alias, dict) or not alias.get("path"):
-            problems.append(f"{where} must be a path string or a mapping with path")
-            continue
-        path = alias["path"]
-        if (
-            not path.startswith("/")
-            or path.endswith("/")
-            or "//" in path
-            or any(ch.isspace() for ch in path)
-        ):
-            problems.append(f"{where}.path {path!r} is not a valid public path")
-        subset = alias.get("subset")
-        if subset is None:
-            continue
-        subpath = subset.get("subpath", "") if isinstance(subset, dict) else ""
-        if (
-            not isinstance(subset, dict)
-            or not subpath
-            or subpath.startswith("/")
-            or subpath.endswith("/")
-            or "//" in subpath
-            or any(ch.isspace() for ch in subpath)
-            or any(seg in (".", "..") for seg in subpath.split("/"))
-        ):
-            problems.append(
-                f"{where}.subset.subpath must be a non-empty relative path of plain segments"
-            )
-    if not entry.get("storage", {}).get("size"):
-        problems.append("missing storage.size")
-    publish_subpath = entry.get("publish", {}).get("http", {}).get("subPath")
-    if publish_subpath is not None and (
-        not isinstance(publish_subpath, str)
-        or not publish_subpath
-        or publish_subpath.startswith("/")
-        or ".." in publish_subpath.split("/")
-    ):
-        problems.append("publish.http.subPath must be a non-empty relative path")
+    metadata = entry.get("metadata")
+    name = metadata.get("name", "??") if isinstance(metadata, dict) else "??"
+    problems = schema_errors(COMMON_VALIDATOR, entry)
     if problems:
         raise SystemExit(f"[{name}] " + "; ".join(problems))
+
+    sync = entry["sync"]
+    sync_type = sync["type"]
+    if sync_type not in SYNC_VALIDATORS:
+        raise SystemExit(f"[{name}] $.sync.type: unknown type {sync_type!r}")
+
+    upstream = entry["info"]["upstream"]
+    upstream_validator, sync_validator = SYNC_VALIDATORS[sync_type]
+    problems = schema_errors(upstream_validator, upstream, "$.info.upstream")
+    problems.extend(schema_errors(sync_validator, sync, "$.sync"))
+    if problems:
+        raise SystemExit(f"[{name}] " + "; ".join(problems))
+
+    if sync_type == "qfm":
+        module = sync["qfm"]["module"]
+        _, _, upstream_path = upstream.removeprefix("rsync://").rstrip("/").partition("/")
+        if upstream_path != module:
+            raise SystemExit(
+                f"[{name}] $.info.upstream: module {upstream_path!r} "
+                f"does not match sync.qfm.module {module!r}"
+            )
 
 
 def render(entry):
     sync = entry["sync"]
     upstream = entry["info"]["upstream"]
     host = path = ""
-    if sync["type"] not in ("tsumugu", "ostree"):
+    if sync["type"] in ("rsync", "ftpsync", "qfm"):
         if not upstream.startswith("rsync://"):
             raise SystemExit(f"[{entry['metadata']['name']}] upstream 必须是 rsync:// URL: {upstream}")
         stripped = upstream[len("rsync://"):].rstrip("/")

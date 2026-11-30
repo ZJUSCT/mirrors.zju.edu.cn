@@ -1,0 +1,322 @@
+# APT 按发行版索引同步。RPM 仓库从 stable 安装页发现。
+apiVersion: mirrors.zjusct.io/v1alpha1
+kind: Mirror
+metadata:
+  name: tailscale
+  namespace: mirror-production
+  labels:
+    app.kubernetes.io/name: falcon
+spec:
+  info:
+    description: Tailscale 组网工具的 Linux 软件包
+    upstream: https://pkgs.tailscale.com/stable/
+  sync:
+    interval: 24h
+    retryInterval: 15m
+    timeout: 24h
+    failureRetryLimit: 3
+    keepJobs: 1
+    podTemplate:
+      spec:
+        nodeSelector:
+          kubernetes.io/hostname: s1.mirrors.zjusct.io
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          seccompProfile:
+            type: RuntimeDefault
+        initContainers:
+          - name: init-sync-volume
+            image: busybox:1.37
+            imagePullPolicy: Always
+            command: [sh, /init/init-sync-volume.sh]
+            env:
+              - name: SYNC_UID
+                value: "65532"
+            securityContext:
+              runAsUser: 0
+              runAsGroup: 0
+              runAsNonRoot: false
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+                add: [CHOWN]
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: sync-volume-init
+                mountPath: /init
+                readOnly: true
+            resources:
+              requests: {cpu: 10m, memory: 16Mi}
+              limits: {cpu: 100m, memory: 32Mi}
+          - name: apt-debian
+            image: ustcmirror/apt-sync:latest
+            imagePullPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            command: [python3, /scripts/apt-sync-wrapper.py]
+            args:
+              - --url=https://pkgs.tailscale.com/stable/debian
+              - --dest=debian
+              - --suite=@debian
+              - --delete
+            env:
+              - name: HOME
+                value: /tmp
+              - name: BIND_ADDRESS
+                value: "::"
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
+            resources:
+              requests: {cpu: 500m, memory: 512Mi}
+              limits: {cpu: "4", memory: 4Gi}
+          - name: apt-ubuntu
+            image: ustcmirror/apt-sync:latest
+            imagePullPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            command: [python3, /scripts/apt-sync-wrapper.py]
+            args:
+              - --url=https://pkgs.tailscale.com/stable/ubuntu
+              - --dest=ubuntu
+              - --suite=@ubuntu
+              - --delete
+            env:
+              - name: HOME
+                value: /tmp
+              - name: BIND_ADDRESS
+                value: "::"
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
+            resources:
+              requests: {cpu: 500m, memory: 512Mi}
+              limits: {cpu: "4", memory: 4Gi}
+          - name: apt-raspbian
+            image: ustcmirror/apt-sync:latest
+            imagePullPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            command: [python3, /scripts/apt-sync-wrapper.py]
+            args:
+              - --url=https://pkgs.tailscale.com/stable/raspbian
+              - --dest=raspbian
+              - --suite=@debian
+              - --delete
+            env:
+              - name: HOME
+                value: /tmp
+              - name: BIND_ADDRESS
+                value: "::"
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
+            resources:
+              requests: {cpu: 500m, memory: 512Mi}
+              limits: {cpu: "4", memory: 4Gi}
+        containers:
+          - name: yum-sync
+            image: ustcmirror/yum-sync:latest
+            imagePullPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            command: [python3, -c]
+            args:
+              - |
+                import re
+                import subprocess
+                import sys
+                from pathlib import Path
+                import requests
+
+                sys.path.insert(0, "/scripts")
+                from repo_sync_common import download_files, safe_rel_path
+
+                BASE = "https://pkgs.tailscale.com/stable/"
+                DATA = Path("/data")
+                ARCHES = ["x86_64", "aarch64", "i386", "riscv64"]
+                RPM_DISTROS = {"centos", "fedora", "rhel", "opensuse"}
+                KEEP_DISTROS = RPM_DISTROS | {"debian", "ubuntu", "raspbian"}
+
+                sess = requests.Session()
+                page = sess.get(BASE, timeout=(15, 30))
+                page.raise_for_status()
+
+                urls = sorted(set(re.findall(r"https://pkgs\.tailscale\.com/stable/[A-Za-z0-9._/-]+", page.text)))
+                specs = []
+                repo_urls = []
+                for u in urls:
+                    if not u.endswith((".repo", ".list", ".gpg", ".asc")):
+                        continue
+                    rel = u[len(BASE):]
+                    distro = rel.split("/", 1)[0]
+                    if distro not in KEEP_DISTROS:
+                        continue
+                    safe_rel_path(DATA, rel, allow_root=False)
+                    specs.append(f"{u}:{rel}")
+                    if u.endswith(".repo") and distro in RPM_DISTROS:
+                        repo_urls.append(u)
+                download_files(sess, DATA, specs, dry_run=False)
+
+                prefixes = {}
+                for ru in repo_urls:
+                    body = sess.get(ru, timeout=(15, 30))
+                    body.raise_for_status()
+                    for m in re.finditer(r"^baseurl=(https://pkgs\.tailscale\.com/stable/(.+?))/\$basearch\s*$", body.text, re.MULTILINE):
+                        prefixes[m.group(1)] = m.group(2)
+
+                failed = []
+                for prefix, rel_dir in sorted(prefixes.items()):
+                    cmd = [
+                        "python3", "/scripts/yum-sync-wrapper.py",
+                        f"--url-template={prefix}/@{{arch}}/",
+                        "--dest=.",
+                        f"--repo-name={rel_dir}/@{{arch}}",
+                        *[f"--arch={a}" for a in ARCHES],
+                        "--delete",
+                    ]
+                    if subprocess.run(cmd).returncode != 0:
+                        failed.append(rel_dir)
+                if not prefixes or failed:
+                    print(f"ERROR: tailscale yum sync failed (repos={len(prefixes)}, failed={failed})", file=sys.stderr, flush=True)
+                    sys.exit(1)
+            env:
+              - name: HOME
+                value: /tmp
+              - name: TMPDIR
+                value: /tmp
+              - name: BIND_ADDRESS
+                value: "::"
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
+              - name: var-tmp
+                mountPath: /var/tmp
+            resources:
+              requests: {cpu: 500m, memory: 512Mi}
+              limits: {cpu: "4", memory: 4Gi}
+        volumes:
+          - name: sync-volume-init
+            configMap:
+              name: sync-volume-init
+          - name: repo-sync-scripts
+            configMap:
+              name: repo-sync-scripts
+              defaultMode: 0444
+          - name: tmp
+            emptyDir: {}
+          - name: var-tmp
+            emptyDir: {}
+  storage:
+    syncStorageClassName: zfs-hdd-retain-wffc
+    publishStorageClassName: zfs-hdd-delete-immediate
+    pvcTemplate:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 500Gi
+      volumeMode: Filesystem
+    volumeSnapshotClassName: openebs-zfs-snapshot
+    retention: 1
+  publish:
+    http:
+      replicas: 1
+      podTemplate:
+        metadata:
+          annotations:
+            reloader.stakater.com/auto: "true"
+        spec:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: nginx
+              image: registry.mirrors.zjusct.io/docker.io/nginx/nginx-unprivileged:mainline-otel
+              imagePullPolicy: Always
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+                readOnlyRootFilesystem: true
+              ports:
+                - containerPort: 8080
+                  name: http
+              startupProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 2
+                timeoutSeconds: 2
+                failureThreshold: 30
+              readinessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 5
+                timeoutSeconds: 2
+                failureThreshold: 3
+              livenessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 10
+                timeoutSeconds: 2
+                failureThreshold: 6
+              resources:
+                requests: {cpu: "10m", memory: 32Mi}
+                limits: {cpu: "4", memory: 256Mi}
+              volumeMounts:
+                - name: nginx-conf
+                  mountPath: /etc/nginx/nginx.conf
+                  subPath: nginx.conf
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                - name: mirror-data
+                  mountPath: /usr/share/nginx/html/tailscale
+                  readOnly: true
+          volumes:
+            - name: nginx-conf
+              configMap:
+                name: nginx-conf
+            - name: tmp
+              # 目录缓存上限 512Mi，额外空间用于正在填充的响应及其他临时文件。
+              emptyDir:
+                sizeLimit: 1Gi

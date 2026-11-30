@@ -1,0 +1,272 @@
+# 从 Debian 和 Ubuntu 的发行版代号清单发现 LLVM 的 APT 仓库。
+apiVersion: mirrors.zjusct.io/v1alpha1
+kind: Mirror
+metadata:
+  name: llvm-apt
+  namespace: mirror-production
+  labels:
+    app.kubernetes.io/name: falcon
+spec:
+  info:
+    description: LLVM 工具链的 Debian 与 Ubuntu 夜间软件包
+    upstream: https://apt.llvm.org/
+  sync:
+    interval: 12h
+    retryInterval: 15m
+    timeout: 24h
+    failureRetryLimit: 3
+    keepJobs: 1
+    podTemplate:
+      spec:
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          seccompProfile:
+            type: RuntimeDefault
+        initContainers:
+          - name: init-sync-volume
+            image: busybox:1.37
+            imagePullPolicy: Always
+            command: [sh, /init/init-sync-volume.sh]
+            env:
+              - name: SYNC_UID
+                value: "65532"
+            securityContext:
+              runAsUser: 0
+              runAsGroup: 0
+              runAsNonRoot: false
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+                add: [CHOWN]
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: sync-volume-init
+                mountPath: /init
+                readOnly: true
+            resources:
+              requests: {cpu: 10m, memory: 16Mi}
+              limits: {cpu: 100m, memory: 32Mi}
+        containers:
+          - name: apt-sync
+            image: ustcmirror/apt-sync:latest
+            imagePullPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            command: [python3, -c]
+            args:
+              - |
+                from concurrent.futures import ThreadPoolExecutor
+                import csv
+                import io
+                import os
+                import subprocess
+                import sys
+                import threading
+                import requests
+
+                BASE = "https://apt.llvm.org"
+                SALSA = "https://salsa.debian.org/debian/distro-info-data/-/raw/main"
+                DATA = "/data"
+                ARCHES = "amd64,arm64,i386,s390x"
+
+                sess = requests.Session()
+                local = threading.local()
+
+                def thread_session():
+                    s = getattr(local, "sess", None)
+                    if s is None:
+                        s = requests.Session()
+                        local.sess = s
+                    return s
+
+                def probe_os(cand):
+                    resp = thread_session().head(
+                        f"{BASE}/{cand}/conf/distributions",
+                        timeout=(10, 15),
+                        allow_redirects=True,
+                    )
+                    if resp.status_code == 200:
+                        return True
+                    if resp.status_code == 404:
+                        return False
+                    resp.raise_for_status()
+                    return False
+
+                candidates = []
+                for csv_name in ("debian.csv", "ubuntu.csv"):
+                    r = sess.get(f"{SALSA}/{csv_name}", timeout=(10, 30))
+                    r.raise_for_status()
+                    for row in csv.DictReader(io.StringIO(r.text)):
+                        series = (row.get("series") or "").strip()
+                        if series:
+                            # apt.llvm.org 对 Debian Sid 使用目录名 unstable
+                            candidates.append("unstable" if series == "sid" else series)
+
+                candidates = list(dict.fromkeys(candidates))
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    OSES = [cand for cand, ok in zip(candidates, pool.map(probe_os, candidates)) if ok]
+                if not OSES:
+                    raise RuntimeError("discovered 0 valid OS directories on apt.llvm.org")
+                print(f"Discovered {len(OSES)} OS directories: {OSES}", flush=True)
+
+                failed = []
+
+                for fname in ("llvm.sh", "llvm-snapshot.gpg.key"):
+                    try:
+                        r = sess.get(f"{BASE}/{fname}", timeout=(10, 30))
+                        r.raise_for_status()
+                        if not r.content:
+                            raise ValueError(f"empty response for {fname}")
+                        tmp_path = f"{DATA}/._syncing_.{fname}"
+                        with open(tmp_path, "wb") as f:
+                            f.write(r.content)
+                        os.replace(tmp_path, f"{DATA}/{fname}")
+                    except Exception as exc:
+                        print(f"ERROR fetching {fname}: {exc}", file=sys.stderr, flush=True)
+                        failed.append(fname)
+
+                for os_name in OSES:
+                    try:
+                        dist_resp = sess.get(f"{BASE}/{os_name}/conf/distributions", timeout=(10, 30))
+                        dist_resp.raise_for_status()
+                        cns = [
+                            line.split(":", 1)[1].strip()
+                            for line in dist_resp.text.splitlines()
+                            if line.startswith("Codename:")
+                        ]
+                        valid = []
+                        for cn in cns:
+                            rel = sess.head(
+                                f"{BASE}/{os_name}/dists/{cn}/Release",
+                                timeout=(10, 30),
+                                allow_redirects=True,
+                            )
+                            if rel.status_code == 200:
+                                valid.append(cn)
+                            elif rel.status_code != 404:
+                                rel.raise_for_status()
+                        if not valid:
+                            raise ValueError(f"no valid Release codenames found for {os_name}")
+                        print(f"=== syncing {os_name}: {','.join(valid)} ===", flush=True)
+                        subprocess.run(
+                            [
+                                sys.executable,
+                                "/usr/local/lib/tunasync/apt-sync.py",
+                                "--delete",
+                                f"{BASE}/{os_name}",
+                                ",".join(valid),
+                                "main",
+                                ARCHES,
+                                f"{DATA}/{os_name}",
+                            ],
+                            check=True,
+                        )
+                    except Exception as exc:
+                        print(f"ERROR syncing {os_name}: {exc}", file=sys.stderr, flush=True)
+                        failed.append(os_name)
+
+                if failed:
+                    print(f"Failed targets: {failed}", file=sys.stderr, flush=True)
+                    sys.exit(1)
+            env:
+              - name: HOME
+                value: /tmp
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: tmp
+                mountPath: /tmp
+            resources:
+              requests: {cpu: 500m, memory: 512Mi}
+              limits: {cpu: "4", memory: 4Gi}
+        volumes:
+          - name: sync-volume-init
+            configMap:
+              name: sync-volume-init
+          - name: tmp
+            emptyDir: {}
+  storage:
+    syncStorageClassName: zfs-hdd-retain-wffc
+    publishStorageClassName: zfs-hdd-delete-immediate
+    pvcTemplate:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 512Gi
+      volumeMode: Filesystem
+      volumeName: pvc-79cd4b1f-f025-4ece-ba34-bda451d9e25c
+    volumeSnapshotClassName: openebs-zfs-snapshot
+    retention: 1
+  publish:
+    http:
+      replicas: 1
+      podTemplate:
+        metadata:
+          annotations:
+            reloader.stakater.com/auto: "true"
+        spec:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: nginx
+              image: registry.mirrors.zjusct.io/docker.io/nginx/nginx-unprivileged:mainline-otel
+              imagePullPolicy: Always
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+                readOnlyRootFilesystem: true
+              ports:
+                - containerPort: 8080
+                  name: http
+              startupProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 2
+                timeoutSeconds: 2
+                failureThreshold: 30
+              readinessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 5
+                timeoutSeconds: 2
+                failureThreshold: 3
+              livenessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 10
+                timeoutSeconds: 2
+                failureThreshold: 6
+              resources:
+                requests: {cpu: "10m", memory: 32Mi}
+                limits: {cpu: "4", memory: 256Mi}
+              volumeMounts:
+                - name: nginx-conf
+                  mountPath: /etc/nginx/nginx.conf
+                  subPath: nginx.conf
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                - name: mirror-data
+                  mountPath: /usr/share/nginx/html/llvm-apt
+                  readOnly: true
+          volumes:
+            - name: nginx-conf
+              configMap:
+                name: nginx-conf
+            - name: tmp
+              # 目录缓存上限 512Mi，额外空间用于正在填充的响应及其他临时文件。
+              emptyDir:
+                sizeLimit: 1Gi

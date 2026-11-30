@@ -8,7 +8,7 @@ metadata:
 spec:
   info:
     description: Solus Linux 软件仓库
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/solus/
+    upstream: rsync://packages.getsol.us/soluspackages/
   sync:
     interval: 24h
     retryInterval: 15m
@@ -78,7 +78,8 @@ spec:
               - --safe-links
               - --timeout=120
               - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/solus/
+              - --filter=P /images/
+              - rsync://packages.getsol.us/soluspackages/
               - /data/
             volumeMounts:
               - name: tmp

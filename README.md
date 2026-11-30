@@ -595,6 +595,12 @@ OSTree 仓库使用 `ostree pull --mirror` 同步，适用于 Fedora Atomic Desk
 - `content_url` 指定独立的内容地址，支持 `mirrorlist=<url>`；每轮同步时写入 remote 的 `contenturl`，未配置时移除该项；
 - ostree 没有强制 IPv6 的命令行选项，地址族由网络库根据 DNS 解析结果选择。
 
+### 同步工具：apt-sync / yum-sync
+
+在 `mirrors/` 中把 `info.upstream` 设为仓库地址。APT 使用 `sync.type: apt-sync`，在 `apt_sync.suites` 填写套件，组件和架构从 `Release` 读取。YUM 使用 `sync.type: yum-sync`，在 `yum_sync.repo_name` 填写发布路径，URL 中的版本、组件和架构占位符由对应字段展开。
+
+两种模板都可用 `dest` 指定落盘目录、`files` 同步附属文件、`extra_args` 传递参数。混合仓库可以在 `mirrors-manual/` 使用多个同步容器，Rudder 用同一个工作卷发布 APT 和 RPM 仓库。
+
 ### 同步工具：[git](https://github.com/git/git)
 
 TODO

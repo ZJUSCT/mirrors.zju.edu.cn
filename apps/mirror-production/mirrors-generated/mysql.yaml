@@ -73,6 +73,7 @@ spec:
               - --apt-packages
               - --yum-packages
               - --ignore-nonexist
+              - --no-delete
               - 'https://repo.mysql.com/'
               - /data/
             env:

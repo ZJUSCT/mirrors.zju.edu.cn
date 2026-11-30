@@ -8,11 +8,11 @@ metadata:
 spec:
   info:
     description: Docker Engine、CLI 与容器运行时软件包仓库
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/docker-ce/
+    upstream: https://d2h67oheeuigaw.cloudfront.net/
   sync:
     interval: 12h
     retryInterval: 15m
-    timeout: 12h
+    timeout: 72h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:
@@ -50,38 +50,36 @@ spec:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
         containers:
-          - name: rsync
-            image: ghcr.io/zjusct/rsync:latest
+          - name: tsumugu
+            image: ghcr.io/zjusct/tsumugu:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [tsumugu]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
-              - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/docker-ce/
+              - sync
+              - --parser
+              - docker
+              - --threads
+              - '8'
+              - --max-delete
+              - '500'
+              - --timezone
+              - '0'
+              - --trust-mtime-from-parser
+              - 'https://d2h67oheeuigaw.cloudfront.net/'
               - /data/
+            env:
+              - name: BIND_ADDRESS
+                value: "::"
             volumeMounts:
-              - name: tmp
-                mountPath: /tmp
               - name: sync-data
                 mountPath: /data
+              - name: tmp
+                mountPath: /tmp
             resources:
               requests: {cpu: 500m, memory: 512Mi}
               limits: {cpu: "4", memory: 4Gi}
@@ -98,7 +96,7 @@ spec:
       accessModes: [ReadWriteOnce]
       resources:
         requests:
-          storage: 2Ti
+          storage: 4Ti
       volumeMode: Filesystem
       volumeName: pvc-51cb04b1-0952-4898-b5fa-dd38694ae5d2
     volumeSnapshotClassName: openebs-zfs-snapshot

@@ -1,0 +1,21 @@
+# 按 APT 索引同步 GitLab Pages 上的软件包。
+metadata:
+  name: packaging-gitea-act-runner
+info:
+  description: 社区维护的 Gitea Actions Runner Debian 软件包仓库
+  upstream: https://packaging.gitlab.io/gitea-act-runner/
+sync:
+  type: apt-sync
+  interval: 6h
+  timeout: 24h
+  nodeSelector:
+    kubernetes.io/hostname: s1.mirrors.zjusct.io
+  apt_sync:
+    suites:
+      - gitea-act-runner
+storage:
+  size: 4Gi
+publish:
+  http:
+    tier: small
+    replicas: 1

@@ -1,27 +1,23 @@
-# 由 mirrors/termux-its-pointless.yaml 迁入：its-pointless.github.io/files/ 无目录列表（404），
-# 但 /files/24/ 下的 APT Release/InRelease/Packages 与包仍可直取；改用 apt-sync 对齐 /data/24/。
-# 注：上游自 2021-06-20 起未更新，采用 168h（7 天）低频校验周期。
+# 从 OSUOSL 分别同步 Ubuntu、Fedora 和 RHEL 仓库。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
-  name: termux-its-pointless
+  name: ros2
   namespace: mirror-production
   labels:
     app.kubernetes.io/name: falcon
 spec:
   info:
-    description: Termux 的 its-pointless 第三方软件包仓库
-    upstream: https://its-pointless.github.io/files/
+    description: ROS 2 软件包仓库（Ubuntu / Fedora / RHEL）
+    upstream: rsync://rsync.osuosl.org/ros2-main/
   sync:
-    interval: 168h
+    interval: 12h
     retryInterval: 15m
-    timeout: 24h
+    timeout: 12h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:
       spec:
-        nodeSelector:
-          kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
           runAsNonRoot: true
           runAsUser: 65532
@@ -54,31 +50,35 @@ spec:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
         containers:
-          - name: apt-sync
-            image: ustcmirror/apt-sync:latest
+          - name: rsync
+            image: ghcr.io/zjusct/rsync:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [python3, /sync.py]
-            env:
-              - name: HOME
-                value: /tmp
-              - name: TO
-                value: /data/
-              - name: APTSYNC_URL
-                value: https://its-pointless.github.io/files/
-              - name: APTSYNC_UNLINK
-                value: "1"
-              - name: APTSYNC_DISTS
-                value: termux|extras|aarch64 all arm i686 x86_64|24
+            command: [sh, -c]
+            args:
+              - |
+                set -eu
+                sync_one() {
+                  sub="$1"; url="$2"
+                  echo "=== syncing /data/$sub from $url ==="
+                  mkdir -p "/data/$sub"
+                  rsync -aH -6 --no-o --no-g --stats -h --itemize-changes \
+                    --partial-dir=.rsync-partial --filter='P .rsync-partial/' \
+                    --exclude=.~tmp~/ --delete --delete-excluded --safe-links \
+                    --timeout=120 --contimeout=120 "$url" "/data/$sub/"
+                }
+                sync_one ubuntu rsync://rsync.osuosl.org/ros2-main/
+                sync_one fedora rsync://rsync.osuosl.org/ros2-fedora-main/
+                sync_one rhel   rsync://rsync.osuosl.org/ros2-rhel-main/
             volumeMounts:
-              - name: sync-data
-                mountPath: /data
               - name: tmp
                 mountPath: /tmp
+              - name: sync-data
+                mountPath: /data
             resources:
               requests: {cpu: 500m, memory: 512Mi}
               limits: {cpu: "4", memory: 4Gi}
@@ -95,8 +95,9 @@ spec:
       accessModes: [ReadWriteOnce]
       resources:
         requests:
-          storage: 12Gi
+          storage: 500Gi
       volumeMode: Filesystem
+      volumeName: pvc-3b830a60-0726-4929-9b70-5d806ffc6055
     volumeSnapshotClassName: openebs-zfs-snapshot
     retention: 1
   publish:
@@ -147,7 +148,7 @@ spec:
                 failureThreshold: 6
               resources:
                 requests: {cpu: "10m", memory: 32Mi}
-                limits: {cpu: "4", memory: 256Mi}
+                limits: {cpu: "4", memory: 1Gi}
               volumeMounts:
                 - name: nginx-conf
                   mountPath: /etc/nginx/nginx.conf
@@ -156,12 +157,13 @@ spec:
                 - name: tmp
                   mountPath: /tmp
                 - name: mirror-data
-                  mountPath: /usr/share/nginx/html/termux-its-pointless
+                  mountPath: /usr/share/nginx/html/ros2
                   readOnly: true
           volumes:
             - name: nginx-conf
               configMap:
                 name: nginx-conf
             - name: tmp
+              # 目录缓存上限 512Mi，额外空间用于正在填充的响应及其他临时文件。
               emptyDir:
                 sizeLimit: 1Gi

@@ -5,18 +5,22 @@ resources:
   - crates.io-index.git.yaml
   - crates.io-index.yaml
   - crates.io.yaml
+  - elasticstack.yaml
   - elpa.yaml
+  - github-raw.yaml
   - homebrew.yaml
   - homebrew-bottles.yaml
   - incus.yaml
-  - julia-releases.yaml
   - libnvidia-container.yaml
+  - llvm-apt.yaml
+  - mongodb.yaml
   - nix-channels.yaml
-  - packaging-gitea-act-runner.yaml
-  - packaging-gitea.yaml
+  - openmediavault.yaml
   - pypi.yaml
+  - ros.yaml
+  - ros2.yaml
   - rosdistro.yaml
-  - termux-its-pointless.yaml
-  - terra.yaml
+  - rudder.yaml
+  - tailscale.yaml
   - winget-fonts.yaml
   - winget-source.yaml

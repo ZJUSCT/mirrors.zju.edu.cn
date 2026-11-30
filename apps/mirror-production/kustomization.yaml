@@ -33,6 +33,16 @@ configMapGenerator:
       labels:
         app.kubernetes.io/name: falcon
         app.kubernetes.io/component: sync
+  - name: repo-sync-scripts
+    files:
+      - repo_sync_common.py=configs/repo-sync/repo_sync_common.py
+      - apt-sync-wrapper.py=configs/repo-sync/apt-sync-wrapper.py
+      - yum-sync-wrapper.py=configs/repo-sync/yum-sync-wrapper.py
+    options:
+      disableNameSuffixHash: true
+      labels:
+        app.kubernetes.io/name: falcon
+        app.kubernetes.io/component: sync
   - name: nginx-conf
     files:
       - nginx.conf=configs/nginx.conf

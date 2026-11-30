@@ -1,32 +1,29 @@
+# 从 OSUOSL 同步 ROS 1 归档，发布在 /ros/ubuntu/。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
-  name: mongodb
+  name: ros
   namespace: mirror-production
   labels:
     app.kubernetes.io/name: falcon
 spec:
   info:
-    description: MongoDB 数据库软件仓库
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/mongodb/
+    description: ROS 1 软件包归档
+    upstream: rsync://rsync.osuosl.org/ros-main/
   sync:
     interval: 24h
     retryInterval: 15m
-    timeout: 72h
+    timeout: 24h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:
       spec:
-        # 仅用于 WaitForFirstConsumer PVC 的首次落盘；PV 绑定后应从清单移除
-        nodeSelector:
-          kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
           runAsNonRoot: true
           runAsUser: 65532
           seccompProfile:
             type: RuntimeDefault
         initContainers:
-          # 只初始化同步卷根目录的 owner；QFM 使用独立的同步 UID。
           - name: init-sync-volume
             image: busybox:1.37
             imagePullPolicy: Always
@@ -61,25 +58,16 @@ spec:
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [sh, -c]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
-              - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/mongodb/
-              - /data/
+              - |
+                set -eu
+                mkdir -p /data/ubuntu
+                exec rsync -aH -6 --no-o --no-g --stats -h --itemize-changes \
+                  --partial-dir=.rsync-partial --filter='P .rsync-partial/' \
+                  --exclude=.~tmp~/ --delete --delete-excluded --safe-links \
+                  --timeout=120 --contimeout=120 \
+                  rsync://rsync.osuosl.org/ros-main/ /data/ubuntu/
             volumeMounts:
               - name: tmp
                 mountPath: /tmp
@@ -101,8 +89,9 @@ spec:
       accessModes: [ReadWriteOnce]
       resources:
         requests:
-          storage: 832Gi
+          storage: 300Gi
       volumeMode: Filesystem
+      volumeName: pvc-eccd9bf7-bbe6-4d04-9917-aec034c1ef99
     volumeSnapshotClassName: openebs-zfs-snapshot
     retention: 1
   publish:
@@ -162,7 +151,7 @@ spec:
                 - name: tmp
                   mountPath: /tmp
                 - name: mirror-data
-                  mountPath: /usr/share/nginx/html/mongodb
+                  mountPath: /usr/share/nginx/html/ros
                   readOnly: true
           volumes:
             - name: nginx-conf

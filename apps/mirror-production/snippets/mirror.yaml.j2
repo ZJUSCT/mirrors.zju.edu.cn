@@ -10,7 +10,12 @@ metadata:
 spec:
   info:
     description: {{ m.info.description | ys }}
+{% if m.sync.type == 's3' and m.sync.s3.endpoint_url and '--s3-force-path-style=false' in (m.sync.s3.extra_args | default([])) %}
+{% set bucket, _, prefix = m.info.upstream[5:].partition('/') %}
+    upstream: {{ ((m.sync.s3.endpoint_url.rstrip('/') | replace('://', '://' ~ bucket ~ '.', 1)) ~ '/' ~ prefix) | ys }}
+{% else %}
     upstream: {{ m.info.upstream }}
+{% endif %}
   sync:
     interval: {{ m.sync.interval }}
     retryInterval: {{ '10m' if m.sync.type == 'qfm' else '15m' }}

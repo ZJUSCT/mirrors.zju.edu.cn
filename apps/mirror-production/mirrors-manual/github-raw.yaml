@@ -1,0 +1,297 @@
+# 用 GitHub API 同步选定文件。ROS 的源配置使用本站地址。
+apiVersion: mirrors.zjusct.io/v1alpha1
+kind: Mirror
+metadata:
+  name: github-raw
+  namespace: mirror-production
+  labels:
+    app.kubernetes.io/name: falcon
+spec:
+  info:
+    description: 选定 GitHub 仓库原始文件的镜像
+    upstream: https://api.github.com/repos/
+  sync:
+    interval: 24h
+    retryInterval: 15m
+    timeout: 24h
+    failureRetryLimit: 3
+    keepJobs: 1
+    podTemplate:
+      spec:
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          seccompProfile:
+            type: RuntimeDefault
+        initContainers:
+          - name: init-sync-volume
+            image: busybox:1.37
+            imagePullPolicy: Always
+            command: [sh, /init/init-sync-volume.sh]
+            env:
+              - name: SYNC_UID
+                value: "65532"
+            securityContext:
+              runAsUser: 0
+              runAsGroup: 0
+              runAsNonRoot: false
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+                add: [CHOWN]
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: sync-volume-init
+                mountPath: /init
+                readOnly: true
+            resources:
+              requests: {cpu: 10m, memory: 16Mi}
+              limits: {cpu: 100m, memory: 32Mi}
+        containers:
+          - name: github-raw
+            image: ustcmirror/apt-sync:latest
+            imagePullPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            command: [python3, -c]
+            args:
+              - |
+                import os
+                from pathlib import Path
+                import tempfile
+                import requests
+
+                BASE_URL = "https://api.github.com/repos/"
+                DEST = Path("/data")
+                MIRROR_BASE_URL = os.environ["MIRROR_BASE_URL"]
+
+                def rewrite_20_default_list(text: str) -> str:
+                    lines = [line for line in text.splitlines() if "gbpdistro" not in line]
+                    return "\n".join(lines).replace("https://raw.githubusercontent.com/", MIRROR_BASE_URL)
+
+                REPOS = [
+                    (["fpco/stackage-content", "master", "stack", "global-hints.yaml"], None),
+                    (
+                        ["ros/rosdistro", "master", "rosdep", "sources.list.d", "20-default.list"],
+                        rewrite_20_default_list,
+                    ),
+                    (["ros/rosdistro", "master", "rosdep", "osx-homebrew.yaml"], None),
+                    (["ros/rosdistro", "master", "rosdep", "base.yaml"], None),
+                    (["ros/rosdistro", "master", "rosdep", "python.yaml"], None),
+                    (["ros/rosdistro", "master", "rosdep", "ruby.yaml"], None),
+                    (["ros/rosdistro", "master", "releases", "targets.yaml"], None),
+                    (["opencollab/llvm-jenkins.debian.net", "master", "llvm.sh"], None),
+                    (["docker/docker-install", "master", "install.sh"], None),
+                ]
+
+                sess = requests.Session()
+                if token := os.environ.get("GITHUB_TOKEN"):
+                    sess.headers["Authorization"] = f"token {token}"
+
+                def gh_tree(owner_repo: str, tree_ref: str) -> dict:
+                    r = sess.get(
+                        f"{BASE_URL}{owner_repo}/git/trees/{tree_ref}",
+                        headers={"Accept": "application/vnd.github.v3+json"},
+                        timeout=(15, 30),
+                    )
+                    r.raise_for_status()
+                    return r.json()
+
+                def download_blob(url: str, dst_file: Path, expected_size: int, sha: str, transform):
+                    with sess.get(
+                        url,
+                        headers={"Accept": "application/vnd.github.v3.raw"},
+                        stream=True,
+                        timeout=(15, 60),
+                    ) as r:
+                        r.raise_for_status()
+                        tmp_path = None
+                        try:
+                            with tempfile.NamedTemporaryFile(
+                                prefix=f".{dst_file.name}.",
+                                suffix=".tmp",
+                                dir=dst_file.parent,
+                                delete=False,
+                            ) as f:
+                                tmp_path = Path(f.name)
+                                for chunk in r.iter_content(chunk_size=1024 * 1024):
+                                    if chunk:
+                                        f.write(chunk)
+                            actual_size = tmp_path.stat().st_size
+                            if expected_size != -1 and actual_size != expected_size:
+                                raise RuntimeError(
+                                    f"{dst_file} size mismatch: got {actual_size}, expected {expected_size}"
+                                )
+                            if transform is not None:
+                                content = transform(tmp_path.read_text(encoding="utf-8"))
+                                tmp_path.write_text(content, encoding="utf-8")
+                            tmp_path.chmod(0o644)
+                            target = dst_file.parent / ".sha" / sha
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            tmp_path.replace(target)
+                            tmp_path = None
+                            old_target = None
+                            if dst_file.is_symlink():
+                                prev = (dst_file.parent / os.readlink(dst_file)).resolve()
+                                if prev != target.resolve() and prev.is_file():
+                                    old_target = prev
+                                dst_file.unlink()
+                            elif dst_file.exists():
+                                dst_file.unlink()
+                            dst_file.symlink_to(Path(".sha") / sha)
+                            if old_target is not None:
+                                old_target.unlink()
+                        finally:
+                            if tmp_path is not None and tmp_path.is_file():
+                                tmp_path.unlink()
+
+                tree_cache = {}
+                failed = []
+                for parts, transform in REPOS:
+                    dst_file = DEST.joinpath(*parts)
+                    dst_file.parent.mkdir(parents=True, exist_ok=True)
+                    owner_repo = parts[0]
+                    ref_or_sha = parts[1]
+                    try:
+                        for idx, seg in enumerate(parts[2:], start=2):
+                            key = (owner_repo, ref_or_sha)
+                            if key not in tree_cache:
+                                tree_cache[key] = gh_tree(owner_repo, ref_or_sha)
+                            entry = next(
+                                (c for c in tree_cache[key]["tree"] if c["path"] == seg),
+                                None,
+                            )
+                            if entry is None:
+                                raise RuntimeError(f"path {seg!r} not found in {owner_repo}:{ref_or_sha}")
+                            is_last = idx == len(parts) - 1
+                            if not is_last:
+                                if entry["type"] != "tree":
+                                    raise RuntimeError(f"expected tree at {seg!r}, got {entry['type']}")
+                                ref_or_sha = entry["sha"]
+                            else:
+                                if entry["type"] != "blob":
+                                    raise RuntimeError(f"expected blob at {seg!r}, got {entry['type']}")
+                                sha = entry["sha"]
+                                needs_refresh = (
+                                    not dst_file.is_symlink()
+                                    or os.readlink(dst_file) != str(Path(".sha") / sha)
+                                    or not (dst_file.parent / os.readlink(dst_file)).is_file()
+                                )
+                                if not needs_refresh and transform is not None:
+                                    cur = dst_file.read_text(encoding="utf-8", errors="replace")
+                                    if MIRROR_BASE_URL not in cur or "raw.githubusercontent.com" in cur or "gbpdistro" in cur:
+                                        needs_refresh = True
+                                if needs_refresh:
+                                    print(f"Downloading {dst_file} (sha={sha})", flush=True)
+                                    download_blob(entry["url"], dst_file, entry["size"], sha, transform)
+                                else:
+                                    print(f"Skipping {dst_file} (sha={sha})", flush=True)
+                    except Exception as e:
+                        print(f"ERROR syncing {dst_file}: {e}", flush=True)
+                        failed.append((str(dst_file), str(e)))
+
+                if failed:
+                    raise RuntimeError(f"failed github-raw items: {failed}")
+            env:
+              - name: HOME
+                value: /tmp
+              - name: MIRROR_BASE_URL
+                value: https://mirrors.zju.edu.cn/github-raw/
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: tmp
+                mountPath: /tmp
+            resources:
+              requests: {cpu: 200m, memory: 256Mi}
+              limits: {cpu: "2", memory: 1Gi}
+        volumes:
+          - name: sync-volume-init
+            configMap:
+              name: sync-volume-init
+          - name: tmp
+            emptyDir: {}
+  storage:
+    syncStorageClassName: zfs-hdd-retain-wffc
+    publishStorageClassName: zfs-hdd-delete-immediate
+    pvcTemplate:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 4Gi
+      volumeMode: Filesystem
+      volumeName: pvc-686646cf-41d3-475c-a805-8ad5154ecfca
+    volumeSnapshotClassName: openebs-zfs-snapshot
+    retention: 1
+  publish:
+    http:
+      replicas: 1
+      podTemplate:
+        metadata:
+          annotations:
+            reloader.stakater.com/auto: "true"
+        spec:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: nginx
+              image: registry.mirrors.zjusct.io/docker.io/nginx/nginx-unprivileged:mainline-otel
+              imagePullPolicy: Always
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+                readOnlyRootFilesystem: true
+              ports:
+                - containerPort: 8080
+                  name: http
+              startupProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 2
+                timeoutSeconds: 2
+                failureThreshold: 30
+              readinessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 5
+                timeoutSeconds: 2
+                failureThreshold: 3
+              livenessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http
+                periodSeconds: 10
+                timeoutSeconds: 2
+                failureThreshold: 6
+              resources:
+                requests: {cpu: "10m", memory: 32Mi}
+                limits: {cpu: "4", memory: 256Mi}
+              volumeMounts:
+                - name: nginx-conf
+                  mountPath: /etc/nginx/nginx.conf
+                  subPath: nginx.conf
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                - name: mirror-data
+                  mountPath: /usr/share/nginx/html/github-raw
+                  readOnly: true
+          volumes:
+            - name: nginx-conf
+              configMap:
+                name: nginx-conf
+            - name: tmp
+              # 目录缓存上限 512Mi，额外空间用于正在填充的响应及其他临时文件。
+              emptyDir:
+                sizeLimit: 1Gi

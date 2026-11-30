@@ -8,7 +8,7 @@ metadata:
 spec:
   info:
     description: Kubernetes kubeadm、kubelet 与 kubectl 软件包仓库
-    upstream: rsync://mirrors.nju.edu.cn/kubernetes/
+    upstream: rsync://stage.opensuse.org/buildservice-repos-main/isv:/kubernetes:/
   sync:
     interval: 8h
     retryInterval: 15m
@@ -61,7 +61,6 @@ spec:
             command: [rsync]
             args:
               - -aH
-              - "-6"
               - --no-o
               - --no-g
               - --stats
@@ -75,7 +74,7 @@ spec:
               - --safe-links
               - --timeout=120
               - --contimeout=120
-              - rsync://mirrors.nju.edu.cn/kubernetes/
+              - rsync://stage.opensuse.org/buildservice-repos-main/isv:/kubernetes:/
               - /data/
             volumeMounts:
               - name: tmp

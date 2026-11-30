@@ -1,3 +1,4 @@
+# 按版本同步 Elastic Stack 的 APT 和 RPM 仓库，并保留旧版安装路径。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
@@ -8,7 +9,7 @@ metadata:
 spec:
   info:
     description: Elastic Stack 软件包仓库
-    upstream: rsync://mirrors.tuna.tsinghua.edu.cn/elasticstack/
+    upstream: https://artifacts.elastic.co/
   sync:
     interval: 24h
     retryInterval: 15m
@@ -17,7 +18,6 @@ spec:
     keepJobs: 1
     podTemplate:
       spec:
-        # 仅用于 WaitForFirstConsumer PVC 的首次落盘；PV 绑定后应从清单移除
         nodeSelector:
           kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
@@ -26,7 +26,6 @@ spec:
           seccompProfile:
             type: RuntimeDefault
         initContainers:
-          # 只初始化同步卷根目录的 owner；QFM 使用独立的同步 UID。
           - name: init-sync-volume
             image: busybox:1.37
             imagePullPolicy: Always
@@ -52,39 +51,125 @@ spec:
             resources:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
-        containers:
-          - name: rsync
-            image: ghcr.io/zjusct/rsync:latest
+          - name: apt-sync
+            image: ustcmirror/apt-sync:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [python3, -c]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
-              - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://mirrors.tuna.tsinghua.edu.cn/elasticstack/
-              - /data/
+              - |
+                import itertools
+                import subprocess
+                import sys
+                from pathlib import Path
+                import requests
+
+                data = Path("/data")
+                sess = requests.Session()
+                versions = []
+                for n in itertools.count(6):
+                    ver = f"{n}.x"
+                    r = sess.head(f"https://artifacts.elastic.co/packages/{ver}/apt/dists/stable/Release", timeout=(15, 30))
+                    if r.status_code == 404:
+                        break
+                    r.raise_for_status()
+                    versions.append(ver)
+                if not versions:
+                    sys.exit(1)
+
+                for ver in versions:
+                    cmd = [
+                        "python3", "/scripts/apt-sync-wrapper.py",
+                        f"--url=https://artifacts.elastic.co/packages/{ver}/apt",
+                        f"--dest=apt/{ver}",
+                        "--suite=stable",
+                        "--skip-missing-index",
+                        "--delete",
+                    ]
+                    if subprocess.run(cmd).returncode != 0:
+                        sys.exit(1)
+                    vdir = data / ver
+                    vdir.mkdir(parents=True, exist_ok=True)
+                    for link_name, target in (("apt", f"../apt/{ver}"), ("yum", f"../yum/elastic-{ver}")):
+                        lp = vdir / link_name
+                        if not lp.exists() and not lp.is_symlink():
+                            lp.symlink_to(target)
+            env:
+              - name: HOME
+                value: /tmp
+              - name: BIND_ADDRESS
+                value: "::"
             volumeMounts:
-              - name: tmp
-                mountPath: /tmp
               - name: sync-data
                 mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
+            resources:
+              requests: {cpu: 500m, memory: 512Mi}
+              limits: {cpu: "4", memory: 4Gi}
+        containers:
+          - name: yum-sync
+            image: ustcmirror/yum-sync:latest
+            imagePullPolicy: Always
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+              readOnlyRootFilesystem: true
+            command: [python3, -c]
+            args:
+              - |
+                import itertools
+                import subprocess
+                import sys
+                import requests
+
+                sess = requests.Session()
+                vers = []
+                for n in itertools.count(6):
+                    ver = f"{n}.x"
+                    r = sess.head(f"https://artifacts.elastic.co/packages/{ver}/yum/repodata/repomd.xml", timeout=(15, 30))
+                    if r.status_code == 404:
+                        break
+                    r.raise_for_status()
+                    vers.append(ver)
+                if not vers:
+                    sys.exit(1)
+
+                cmd = [
+                    "python3", "/scripts/yum-sync-wrapper.py",
+                    "--url-template=https://artifacts.elastic.co/packages/@{os_ver}/yum/",
+                    "--dest=yum",
+                    "--repo-name=elastic-@{os_ver}",
+                    *[f"--os-version={v}" for v in vers],
+                    "--file=https://artifacts.elastic.co/GPG-KEY-elasticsearch:GPG-KEY-elasticsearch",
+                    "--delete",
+                ]
+                sys.exit(subprocess.run(cmd).returncode)
+            env:
+              - name: HOME
+                value: /tmp
+              - name: TMPDIR
+                value: /tmp
+              - name: BIND_ADDRESS
+                value: "::"
+            volumeMounts:
+              - name: sync-data
+                mountPath: /data
+              - name: repo-sync-scripts
+                mountPath: /scripts
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
+              - name: var-tmp
+                mountPath: /var/tmp
             resources:
               requests: {cpu: 500m, memory: 512Mi}
               limits: {cpu: "4", memory: 4Gi}
@@ -92,7 +177,13 @@ spec:
           - name: sync-volume-init
             configMap:
               name: sync-volume-init
+          - name: repo-sync-scripts
+            configMap:
+              name: repo-sync-scripts
+              defaultMode: 0444
           - name: tmp
+            emptyDir: {}
+          - name: var-tmp
             emptyDir: {}
   storage:
     syncStorageClassName: zfs-hdd-retain-wffc
