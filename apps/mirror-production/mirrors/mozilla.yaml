@@ -1,3 +1,4 @@
+# 从 Mozilla 官方 APT 仓库同步并保留 apt/ 路径。
 metadata:
   name: mozilla
 info:
@@ -22,19 +23,3 @@ publish:
   http:
     tier: small
     replicas: 1
-comment:
-  official:
-    surveyed_at: '2026-09-18'
-    docs:
-      - https://support.mozilla.org/en-US/kb/install-firefox-linux
-      - https://packages.mozilla.org/apt/dists/mozilla/Release
-    policy:
-      - 官方 APT 仓提供 Firefox 稳定版、Beta、Developer Edition、ESR、Nightly、语言包及 Mozilla VPN。
-      - 仓库 suite 为 mozilla，从 Release 动态读取 Components 与 Architectures，并同步 repo-signing-key.gpg 至 /data/apt/。
-      - 官方仅提供 HTTP 和 HTTPS 仓库，未公布 rsync 上源、镜像接入规范或同步间隔。
-  upstreams:
-    - url: https://packages.mozilla.org/apt/
-      stack: ipv4
-      surveyed_at: '2026-11-27'
-      status: selected
-      note: Mozilla 官方 APT 仓；使用 apt-sync 从 Release 动态读取元数据并同步软件包与签名公钥。

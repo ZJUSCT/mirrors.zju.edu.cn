@@ -1,8 +1,4 @@
-# APT 仓库与公钥写入 apt/latest/。RPM 仓库使用 rpm/rudderlatest-RHEL_<ver>/，
-# 从 RHEL 9 起发现可用版本，并保留上游 .xml.zst 元数据。
-# 旧版 APT 和 RPM 仓库保留在各自的版本目录下。
-# https://docs.rudder.io/reference/current/installation/server/debian.html
-# https://docs.rudder.io/reference/current/installation/server/rhel.html
+# APT 与 RPM 共用工作卷，保留历史版本目录。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:

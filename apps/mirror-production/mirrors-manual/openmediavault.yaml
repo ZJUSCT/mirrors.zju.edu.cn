@@ -1,7 +1,4 @@
-# 通过 GitHub Contents API 和 Release 元数据发现 OMV 与 OMV Extras 的套件和架构。
-# OMV 主仓库写入 /data/packages/，/data/public 指向同一目录。
-# OMV Extras 写入 /data/openmediavault-plugin-developers/，并同步签名公钥。
-# https://docs.openmediavault.org/en/stable/installation/on_debian.html
+# 从 GitHub 发现并同步主仓库和 OMV Extras。public/ 链接到 packages/。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
@@ -125,7 +122,6 @@ spec:
 
                 sync_github_apt(OMV_APT, OMV_GH, Path("/data/packages"))
 
-                # public 与 packages 上游当前互为重定向，保持 relative symlink 避免占用双倍磁盘空间。
                 public = Path("/data/public")
                 if not (public.is_symlink() and os.readlink(public) == "packages"):
                     if public.is_symlink() or public.is_file():

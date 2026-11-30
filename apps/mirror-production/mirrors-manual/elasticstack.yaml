@@ -1,6 +1,4 @@
-# 按包索引同步 Elastic Stack 6.x 至 9.x 的 APT 和 RPM 仓库。
-# 软件包写入 apt/<ver> 和 yum/elastic-<ver>，并通过 <ver>/{apt,yum} 提供兼容路径。
-# 仓库根目录提供 GPG-KEY-elasticsearch 公钥。
+# 按版本同步 Elastic Stack 的 APT 和 RPM 仓库，并保留旧版安装路径。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:

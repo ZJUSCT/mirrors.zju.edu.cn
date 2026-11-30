@@ -1,4 +1,3 @@
-# 从 MongoDB 的 AWS S3 桶同步 apt/、yum/ 和 zypper/，分别提供 Debian、RPM 和 SUSE 软件包。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:

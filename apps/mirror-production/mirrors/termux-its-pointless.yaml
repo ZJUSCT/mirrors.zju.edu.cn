@@ -1,3 +1,4 @@
+# 从 Android API 24 仓库同步，每周检查一次。
 metadata:
   name: termux-its-pointless
 info:
@@ -21,17 +22,3 @@ publish:
   http:
     tier: small
     replicas: 1
-comment:
-  official:
-    surveyed_at: '2026-11-24'
-    docs:
-      - https://its-pointless.github.io/
-    policy:
-      - 从 /files/24/ 同步 termux extras 仓库，并在镜像中保留 24/ 路径。
-      - 每 7 天检查一次仓库。上游 Release 日期为 2021-06-20。
-  upstreams:
-    - url: https://its-pointless.github.io/files/
-      stack: ipv4
-      surveyed_at: '2026-11-24'
-      status: selected
-      note: 官方 GitHub Pages APT 源。

@@ -1,7 +1,4 @@
-# 从 distro-info-data 取得 Debian 和 Ubuntu 代号，再探测各目录的 conf/distributions。
-# 按 Release 和 Packages 同步软件包，并同步 llvm.sh 与签名公钥。
-# 2026-11-26 盘点覆盖 37 个目录，约 314 GiB，据此预留 512 GiB。
-# https://salsa.debian.org/debian/distro-info-data
+# 从 Debian 和 Ubuntu 的发行版代号清单发现 LLVM 的 APT 仓库。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:

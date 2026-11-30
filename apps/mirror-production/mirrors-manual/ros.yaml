@@ -1,5 +1,4 @@
-# 从 OSUOSL 的 ros-main 模块同步 ROS 1 归档，发布路径为 /ros/ubuntu/。
-# ROS 1 于 2025-05-31 结束支持。https://www.ros.org/blog/noetic-eol/
+# 从 OSUOSL 同步 ROS 1 归档，发布在 /ros/ubuntu/。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:

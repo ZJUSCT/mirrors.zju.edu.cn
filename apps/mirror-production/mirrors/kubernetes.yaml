@@ -1,3 +1,4 @@
+# 集群通过已授权的 IPv4 地址从 OBS stage 同步。
 metadata:
   name: kubernetes
 info:
@@ -15,31 +16,3 @@ publish:
   http:
     tier: standard
     replicas: 1
-comment:
-  official:
-    surveyed_at: 2026-11-26
-    docs:
-      - https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/change-package-repository/
-      - https://pkgs.k8s.io/
-    policy:
-      - Kubernetes 按次要版本在 pkgs.k8s.io/core:/stable:/vX.Y 下分别发布 Debian 与 RPM 软件包仓库。
-      - pkgs.k8s.io 底层由 openSUSE Build Service（isv:kubernetes）构建托管，可通过 OBS 的 buildservice-repos-main/isv:/kubernetes:/ 模块直接以 rsync 同步。
-  upstreams:
-    - url: rsync://stage.opensuse.org/buildservice-repos-main/isv:/kubernetes:/
-      stack: ipv4
-      status: selected
-      surveyed_at: 2026-11-26
-      note: 集群 s2 节点通过授权 IPv4 地址访问 OBS stage。2026-11-26 核对 10,646 项，与现有卷一致。
-    - url: rsync://rsync.opensuse.org/buildservice-repos-main/isv:/kubernetes:/
-      stack: dual
-      surveyed_at: 2026-11-26
-      note: OBS 公开 rsync 源（全球限 50 并发），仅作备选。
-    - url: rsync://mirrors.nju.edu.cn/kubernetes/
-      stack: dual
-      surveyed_at: 2026-09-17
-      metrics: IPv4 RTT 约 17ms、12.6MB 软件包约 1 秒
-      note: 曾用 NJU rsync 副本；2026-11-26 出现过上游队列满导致排队失败。
-    - url: https://pkgs.k8s.io/
-      stack: dual
-      surveyed_at: 2026-09-18
-      note: Kubernetes 官方 HTTP 入口，底层对应 OBS isv:kubernetes。

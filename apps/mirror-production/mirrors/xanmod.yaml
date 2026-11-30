@@ -1,3 +1,4 @@
+# 从 Debian、Ubuntu 和 Linux Mint 的发行版代号清单发现套件，再按 APT 索引同步。
 metadata:
   name: xanmod
 info:
@@ -23,30 +24,3 @@ publish:
   http:
     tier: small
     replicas: 1
-comment:
-  official:
-    surveyed_at: '2026-11-27'
-    docs:
-    - https://xanmod.org/
-    - https://dl.xanmod.org/archive.key
-    - https://deb.xanmod.org/dists/bookworm/Release
-    - https://wiki.debian.org/DebianRepository/Format
-    policy:
-    - 同步 Debian、Ubuntu 和 Linux Mint 的 main 与 non-free 组件，覆盖 amd64 和 i386。
-    - 从各发行版的代号清单发现套件，按 Release 和 Packages 同步，并下载 archive.key。
-  upstreams:
-  - url: https://deb.xanmod.org/
-    stack: dual
-    status: selected
-    surveyed_at: '2026-11-27'
-    note: 官方双栈 APT 仓库，经 apt-sync --dry-run 验证可正常读取全部 15 个活跃 suite 的 Release（main/non-free、amd64/i386）。
-  - url: https://dl.xanmod.org/archive.key
-    stack: dual
-    status: required
-    surveyed_at: '2026-11-27'
-    note: 官方 APT 签名公钥（已同步至 /data/archive.key）。
-  - url: rsync://mirrors.tuna.tsinghua.edu.cn/xanmod/
-    stack: dual
-    status: fallback
-    surveyed_at: '2026-10-03'
-    note: 原 TUNA 初始化上游，已迁移至官方源。

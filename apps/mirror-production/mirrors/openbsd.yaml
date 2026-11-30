@@ -1,3 +1,4 @@
+# 从 OpenBSD 官方列表中的双栈二级镜像同步。
 metadata:
   name: openbsd
 info:
@@ -17,41 +18,3 @@ publish:
     replicas: 1
   aliases:
   - /OpenBSD
-comment:
-  official:
-    surveyed_at: '2026-11-26'
-    docs:
-    - https://www.openbsd.org/ftp.html
-    policy:
-    - 从 OpenBSD 官方列表选择二级镜像作为同步源。
-    - 官方列名条件要求所有架构的系统与软件包、至少最近两个二进制发行版、一周内更新的 snapshots 及 LibreSSL/OpenBGPD/OpenIKED/OpenNTPD/OpenSSH/patches/rpki-client/syspatch
-      等关联目录；HTTP/FTP 需提供 /pub/OpenBSD/ 路径。24h 为本地策略（满足至少每日同步一次）。
-    - Falcon 发布机制通过离线 workPVC 同步后再切换原子 ZFS 快照（mirrors/configs 已覆盖 .~tmp~/ 过滤与 --partial-dir=.rsync-partial）。
-  upstreams:
-  - url: rsync://openbsd.mirror.constant.com/openbsd/
-    stack: dual
-    status: selected
-    surveyed_at: '2026-11-26'
-    metrics: '全量 287,243 项 / 1.38 TB（含 7.9、8.0、snapshots 及关联目录），20 分钟级更新，IPv6 单流约 516-653 KB/s；基于现有 PVC（1.20 TiB）dry-run 需增量 626.00G、删除 73,838 项（7.7/7.8 与旧 snapshots）'
-    note: OpenBSD 官方列表中的双栈二级镜像，当前范围使用 2280Gi PVC。
-  - url: rsync://ftp.usa.openbsd.org/ftp/
-    stack: ipv4-only
-    status: candidate
-    surveyed_at: '2026-11-26'
-    note: 官方一级镜像，集群已验证 IPv4 可读。
-  - url: rsync://mirror.aarnet.edu.au/openbsd/
-    stack: dual
-    status: candidate
-    surveyed_at: '2026-11-26'
-    metrics: 'IPv6 约 6.50 MB/s、IPv4 约 5.13 MB/s；日更；全量 4.66 TB，排除 /7.[1-6]/ 后约 2.25 TB'
-    note: 用于临时初始化。以常驻上游补齐 dbupdates、signify 和 stable 等目录。
-  - url: rsync://mirrors.ocf.berkeley.edu/openbsd/
-    stack: dual
-    status: rejected
-    surveyed_at: '2026-10-04'
-    note: 该源的暂存目录权限会导致 rsync 返回 23。
-  - url: rsync://mirrors.tuna.tsinghua.edu.cn/OpenBSD/
-    stack: dual
-    status: retired-seed
-    surveyed_at: '2026-10-04'
-    note: 初始种子源，仅含裁剪架构的 OpenBSD 树。

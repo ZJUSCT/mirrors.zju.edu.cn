@@ -1,3 +1,4 @@
+# 通过 IPv6 同步公开仓库和安装镜像。/iso/ 使用独立的页面解析规则。
 metadata:
   name: proxmox
 info:
@@ -30,31 +31,3 @@ publish:
   http:
     tier: standard
     replicas: 1
-comment:
-  official:
-    surveyed_at: '2026-11-26'
-    docs:
-      - https://pve.proxmox.com/wiki/Package_Repositories
-      - https://pbs.proxmox.com/docs/installation.html
-      - https://pmg.proxmox.com/pmg-docs/pmg-admin-guide.html
-      - https://pdm.proxmox.com/docs/installation.html
-      - https://pom.proxmox.com/offline-mirror.html
-      - https://download.proxmox.com/
-    policy:
-      - 官方公开提供 Proxmox VE、Backup Server、Mail Gateway、Datacenter Manager 及 Ceph 的 no-subscription 和 test 软件源，并提供安装镜像与容器模板。
-      - Tsumugu 读取 HTTPS 目录索引，/iso/ 使用 fallback 解析器。
-      - 同步使用 IPv6 和 4 个并发传输。集群测得 IPv6 单流约 2.2 MB/s。
-      - 通过 --ignore-nonexist 跳过索引中已撤下的文件。
-      - 保留 debian/dists 指向 pve/dists 的兼容链接。
-  upstreams:
-    - url: https://download.proxmox.com/
-      stack: dual
-      status: selected
-      surveyed_at: '2026-11-26'
-      metrics: IPv6 单流约 2.20 MB/s（IPv4 约 41.56 KB/s）；4 并发 dry-run 全树 83,108 项 / 576.42 GiB
-      note: 官方 HTTPS 源，直接以 tsumugu 增量同步全部公开产品仓库、容器模板与 ISO。
-    - url: rsync://mirrors.nju.edu.cn/proxmox/
-      stack: dual
-      surveyed_at: '2026-09-18'
-      metrics: IPv4/IPv6 RTT 约 12ms、rsync 约 88MiB/s
-      note: 曾用 NJU 种子与上游；仅含 pve/pbs/pbs-client/pmg 且存在 /iso/iso/ 嵌套，已切至官方 HTTPS。

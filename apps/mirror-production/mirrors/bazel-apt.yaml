@@ -1,3 +1,4 @@
+# 从 stable 的 APT 索引同步软件包。
 metadata:
   name: bazel-apt
 info:
@@ -17,18 +18,3 @@ publish:
   http:
     tier: small
     replicas: 1
-comment:
-  official:
-    surveyed_at: '2026-10-02'
-    docs:
-      - https://bazel.build/install/ubuntu
-      - https://cloud.google.com/storage/docs/xml-api/get-bucket-list
-      - https://storage.googleapis.com/bazel-apt/dists/stable/Release
-    policy:
-      - APT 模板从 stable/Release 读取组件和架构，再按 Packages 索引同步软件包。
-  upstreams:
-    - url: https://storage.googleapis.com/bazel-apt/
-      stack: ipv4
-      surveyed_at: '2026-11-27'
-      status: selected
-      note: 官方 GCS HTTPS APT 源；从 stable/Release 动态读取 Components 与 Architectures 同步。

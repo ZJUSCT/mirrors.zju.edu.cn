@@ -1,6 +1,4 @@
-# 将 OSUOSL 的 ros2-main、ros2-fedora-main 和 ros2-rhel-main 分别同步到 ubuntu/、fedora/ 和 rhel/。
-# 上游镜像指南建议每 6 至 12 小时同步，并预留至少 500 GB。
-# https://docs.ros.org/en/rolling/Get-Started/Installation/ROS-2-Mirrors.html
+# 从 OSUOSL 分别同步 Ubuntu、Fedora 和 RHEL 仓库。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:

@@ -1,4 +1,3 @@
-# 同步 julialang2 的二进制包、juliaup、源码和签名，每 4 小时更新。
 metadata:
   name: julia-releases
 info:

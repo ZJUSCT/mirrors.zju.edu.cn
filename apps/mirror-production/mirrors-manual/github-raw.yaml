@@ -1,8 +1,4 @@
-# 从 GitHub Trees 和 Blobs API 获取选定文件，以 .sha/<blob-sha> 存储并用相对链接发布。
-# ROS 的 20-default.list 使用本站地址并省略 gbpdistro 条目。
-# 同步时也检查这类改写文件的内容，使规则变更能刷新已下载的 blob。
-# https://docs.github.com/en/rest/git/trees
-# https://docs.github.com/en/rest/git/blobs
+# 用 GitHub API 同步选定文件。ROS 的源配置使用本站地址。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:

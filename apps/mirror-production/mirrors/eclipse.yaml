@@ -1,3 +1,4 @@
+# 通过 IPv4 从 Eclipse 官方主源同步，上游最多支持 10 个连接。
 metadata:
   name: eclipse
 info:
@@ -15,30 +16,3 @@ publish:
   http:
     tier: small
     replicas: 1
-comment:
-  official:
-    surveyed_at: '2026-11-27'
-    docs:
-    - https://www.eclipse.org/downloads/mir_request.php
-    - https://www.eclipse.org/downloads/eclipse.org-rsync.sh.txt
-    policy:
-    - 官方镜像申请页面要求 rsync、至少每日更新、HTTPS 发布及订阅维护者邮件列表；注册官方镜像需要提交站点及单个出口 IP。
-    - 官方 rsync 脚本明确以 download.eclipse.org::eclipseMirror 作为主源，rsync.gtlib.gatech.edu::eclipse 与 rsync2.osuosl.org::eclipse 为备用源，保留 24h 同步间隔与整根同步（含 TIME 与 ztime/）。
-    - 集群从官方主源走 IPv4 同步。主源最多支持 10 个连接，满载时 Falcon 每 15 分钟重试。
-  upstreams:
-  - url: rsync://download.eclipse.org/eclipseMirror/
-    status: selected
-    stack: ipv4
-    surveyed_at: '2026-11-27'
-    note: 官方主源。2026-11-27 集群实测单流约 10 MiB/s。
-  - url: rsync://rsync2.osuosl.org/eclipse/
-    status: candidate
-    stack: dual
-    surveyed_at: '2026-11-27'
-    note: 官方双栈备用源。2026-11-27 集群实测单流 IPv4 约 154 KB/s，IPv6 约 65 KB/s。
-  - url: rsync://mirrors.tuna.tsinghua.edu.cn/eclipse/
-    status: retired-bootstrap
-    surveyed_at: '2026-10-07'
-    note: 已完成 3.92T（3,133,740 文件）种子初始化与发布，现已切回官方主源。
-  bootstrap:
-    note: 已由 TUNA 种子完成 3.92T 初始化并发布，现切至官方主源执行增量验证。

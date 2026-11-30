@@ -1,3 +1,4 @@
+# 按 APT 索引同步 GitLab Pages 上的软件包。
 metadata:
   name: packaging-gitea-act-runner
 info:
@@ -18,16 +19,3 @@ publish:
   http:
     tier: small
     replicas: 1
-comment:
-  official:
-    surveyed_at: '2026-11-24'
-    docs:
-      - https://packaging.gitlab.io/gitea-act-runner/
-    policy:
-      - APT 模板按 Release 和 Packages 索引同步 GitLab Pages 上的软件包。
-  upstreams:
-    - url: https://packaging.gitlab.io/gitea-act-runner/
-      stack: dual
-      surveyed_at: '2026-11-24'
-      status: selected
-      note: 官方 GitLab Pages APT 源。

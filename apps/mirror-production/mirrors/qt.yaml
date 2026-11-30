@@ -1,3 +1,4 @@
+# 从 Qt 官方 rsync 模块每 4 小时同步一次。
 metadata:
   name: qt
 info:
@@ -15,25 +16,3 @@ publish:
   http:
     tier: small
     replicas: 1
-comment:
-  official:
-    surveyed_at: '2026-11-26'
-    docs:
-      - https://www.qt.io/
-      - https://download.qt.io/
-      - https://download.qt.io/static/mirrorlist/
-      - https://wiki.qt.io/Mirror_howto
-    policy:
-      - 官方下载树包含正式发布、开发版本、在线安装仓库、快照及历史归档等内容。
-      - 官方 Mirror howto 建议同步间隔为 4 小时（`master.qt.io::qt-all`）；因国际链路带宽约 4.6 MiB/s，timeout 设为 12h 以容纳较大版本更新。
-  upstreams:
-    - url: rsync://master.qt.io/qt-all/
-      stack: ipv4
-      status: selected
-      surveyed_at: '2026-11-26'
-      metrics: IPv4 RTT 约 284ms、4.6MiB/s
-      note: Qt 自有域名提供的完整公开 rsync 模块；2026-11-26 只读 dry-run 耗时约 36.5 分钟（443,819 文件 / 3.28T，0 删除，+319 文件 / 41.10G 待追平）。
-    - url: rsync://mirrors.nju.edu.cn/qt/
-      stack: dual
-      surveyed_at: '2026-09-20'
-      note: 曾用 NJU 种子与上游；同步稳定但常需排队等待，已切回官方 master.qt.io。

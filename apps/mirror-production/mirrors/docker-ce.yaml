@@ -1,3 +1,4 @@
+# 通过 IPv6 从 Docker 的 CloudFront 源站同步。
 metadata:
   name: docker-ce
 info:
@@ -22,27 +23,3 @@ publish:
   http:
     tier: standard
     replicas: 1
-comment:
-  official:
-    surveyed_at: 2026-09-18
-    docs:
-      - https://docs.docker.com/engine/install/
-      - https://download.docker.com/
-    policy:
-      - Docker 在 download.docker.com 发布各平台的软件包。
-  upstreams:
-    - url: https://d2h67oheeuigaw.cloudfront.net/
-      stack: dual
-      surveyed_at: '2026-11-27'
-      status: selected
-      note: 集群通过 IPv6 访问 Docker 的 CloudFront 源站，使用 Tsumugu 的 docker 解析器同步。
-    - url: https://download.docker.com/
-      stack: dual
-      surveyed_at: '2026-11-27'
-      status: blocked
-      note: 集群出口直连该域名会被 Connection reset by peer (os error 104)。
-    - url: rsync://mirrors.tuna.tsinghua.edu.cn/docker-ce/
-      stack: dual
-      surveyed_at: '2026-09-16'
-      status: fallback
-      note: 原 TUNA rsync 初始化上游，已切换至官方 CloudFront 源站。

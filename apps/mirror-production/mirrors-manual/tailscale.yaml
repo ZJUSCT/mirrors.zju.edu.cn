@@ -1,5 +1,4 @@
-# 按索引同步 Debian、Ubuntu 和 Raspbian 的 APT 软件包。
-# 从 stable 安装页发现 RPM 仓库和配套的 .repo、.list 与签名文件。
+# APT 按发行版索引同步。RPM 仓库从 stable 安装页发现。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
