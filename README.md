@@ -656,6 +656,21 @@ crates-io
 
 ## 镜像编写规范
 
+### 容器编写规范
+
+`containers` 下的 Dockerfile 编写约定：
+
+- 较长的 `RUN` 应使用 heredoc 而不是单行：
+
+    ```Dockerfile
+    RUN <<'EOF'
+    set -xe
+    ...
+    EOF
+    ```
+
+- 禁止指定哈希，偏好不固定软件版本、总是使用最新上游
+
 ### 镜像信息约定
 
 镜像由 Falcon 的 `Mirror` CR 描述；同步、缓存和代理模式共用该类型。字段定义与模式说明见 Falcon 仓库。
