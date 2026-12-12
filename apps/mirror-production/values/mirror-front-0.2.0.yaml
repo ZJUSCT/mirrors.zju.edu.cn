@@ -115,7 +115,13 @@ nginx:
       real_ip_recursive off;
 
       geo $zju_network_mode {
-          default 0;
+          # Off-campus defaults by address family.
+          0.0.0.0/0 3;
+          ::/0 4;
+
+          # In-cluster sources, including direct connections from sing-box.
+          172.26.0.0/16 5;
+          fda8:d4b1:99d0:100::/56 5;
 
           # Campus-internal IPv4 clients.
           10.0.0.0/8 1;
