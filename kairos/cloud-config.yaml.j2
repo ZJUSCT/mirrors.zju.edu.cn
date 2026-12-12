@@ -66,7 +66,7 @@ stages:
           owner: 0
           group: 0
       files:
-        - path: /etc/ssh/sshd_config.d/10-mirror-security.conf
+        - path: /etc/ssh/sshd_config.d/04-mirror-security.conf
           permissions: 0644
           owner: 0
           group: 0
@@ -175,6 +175,77 @@ stages:
 
             [Route]
             Gateway={{ network.ipv6_gateway }}
+        - path: /etc/systemd/system/bond-link-recover
+          permissions: 0755
+          owner: 0
+          group: 0
+          content: |
+            #!/bin/sh
+            # ExecStart of bond-link-recover.service.
+            set -eu
+
+            bond=bond0
+            lower_dir="/sys/class/net/$bond"
+
+            carrier() { cat "/sys/class/net/$1/carrier" 2>/dev/null || true; }
+
+            # networkd enslaves the members a few seconds after it starts
+            # and toggles each one down/up on the way. Let it finish first
+            # so the flap below is not overtaken by its own down/up.
+            i=0
+            while [ -z "$(ls -d "$lower_dir"/lower_* 2>/dev/null)" ] && [ "$i" -lt 30 ]; do
+                sleep 1
+                i=$((i + 1))
+            done
+            if [ -z "$(ls -d "$lower_dir"/lower_* 2>/dev/null)" ]; then
+                echo "bond-link-recover: no member enslaved into $bond after ${i}s" >&2
+                exit 1
+            fi
+            sleep 3
+
+            for lower in "$lower_dir"/lower_*; do
+                slave="${lower##*/lower_}"
+                attempt=0
+                while [ "$(carrier "$slave")" != 1 ] && [ "$attempt" -lt 5 ]; do
+                    attempt=$((attempt + 1))
+                    echo "bond-link-recover: $slave has no carrier, bringing it down and up (attempt $attempt)"
+                    ip link set dev "$slave" down
+                    sleep 0.3
+                    ip link set dev "$slave" up
+                    # The link reports up within ~0.3 s; allow for slower ones.
+                    i=0
+                    while [ "$(carrier "$slave")" != 1 ] && [ "$i" -lt 5 ]; do
+                        sleep 1
+                        i=$((i + 1))
+                    done
+                done
+                if [ "$(carrier "$slave")" != 1 ]; then
+                    echo "bond-link-recover: $slave still has no carrier after $attempt attempts" >&2
+                    exit 1
+                fi
+            done
+        - path: /etc/systemd/system/bond-link-recover.service
+          permissions: 0644
+          owner: 0
+          group: 0
+          content: |
+            [Unit]
+            Description=Bring up bond0 members whose link stays down after being enslaved
+            # On the 7.0.0-44 kernel bnxt_en reports "NIC Link is Down" a few
+            # milliseconds after networkd enslaves the port and the link never
+            # returns; the node then boots without any network. Setting the
+            # slave down and up once restores it, so run right after networkd
+            # has configured the bond and before anything waits on the network.
+            After=systemd-networkd.service
+            Before=network-online.target
+
+            [Service]
+            Type=oneshot
+            RemainAfterExit=yes
+            ExecStart=/etc/systemd/system/bond-link-recover
+
+            [Install]
+            WantedBy=multi-user.target
   initramfs:
     # Reapply authoritative files on every immutable-system boot.
     - *node-network
@@ -193,6 +264,11 @@ stages:
       systemctl:
         enable:
           - stunnel@stunnel.service
+    - name: "Enable the bond link recovery"
+      only_service_manager: systemd
+      systemctl:
+        enable:
+          - bond-link-recover.service
     - name: "Configure K3s container registry mirrors"
       files:
         - path: /etc/rancher/k3s/registries.yaml

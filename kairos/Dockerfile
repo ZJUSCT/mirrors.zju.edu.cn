@@ -1,4 +1,4 @@
-FROM quay.io/kairos/kairos-init:v4.3.0 AS kairos-init
+FROM quay.io/kairos/kairos-init:v4.8.0 AS kairos-init
 
 FROM ubuntu:26.04
 
@@ -7,6 +7,8 @@ FROM ubuntu:26.04
 # producing an image with a stale version.
 ARG KAIROS_VERSION
 ARG K3S_VERSION
+
+ARG UBUNTU_MIRROR
 
 LABEL org.opencontainers.image.title="ZJU Mirror Kairos K3s image" \
       org.opencontainers.image.description="Ubuntu 26.04 Kairos image with the K3s provider" \
@@ -17,10 +19,17 @@ LABEL org.opencontainers.image.title="ZJU Mirror Kairos K3s image" \
 # dual-stack address. The Ubuntu kernel already contains everything else the
 # nodes need; Kairos itself installs zfsutils-linux and the matching Ubuntu
 # ZFS module.
-RUN apt-get update && \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      stunnel4 && \
-    rm -rf /var/lib/apt/lists/*
+RUN <<'EOF'
+set -xe
+if [ -n "${UBUNTU_MIRROR}" ]; then
+  sed -i -E 's#https?://(archive|security)[.]ubuntu[.]com/ubuntu/?#'"${UBUNTU_MIRROR}"'/#g' \
+    /etc/apt/sources.list.d/ubuntu.sources
+fi
+
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends stunnel4
+rm -rf /var/lib/apt/lists/*
+EOF
 
 # The K3s release is pinned rather than resolved from a moving release channel
 # during the build. Cluster and node configuration remain separate from this

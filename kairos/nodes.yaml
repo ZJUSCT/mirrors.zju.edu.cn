@@ -6,9 +6,9 @@
 # rotated at any time with `k3s token rotate`.
 
 release:
-  version: v0.3.4
-  k3s_version: v1.36.4+k3s1
-  base_image: zju-mirror-kairos-k3s:v0.3.4
+  version: v0.4.0
+  k3s_version: v1.37.3+k3s1
+  base_image: zju-mirror-kairos-k3s:v0.4.0
   auroraboot_image: quay.io/kairos/auroraboot:v0.27.1
 
 network:
