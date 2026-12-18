@@ -39,6 +39,8 @@ jobs:
           filters: |
             git-http-backend:
               - 'containers/git-http-backend/**'
+            github-release:
+              - 'containers/github-release/**'
             archvsync:
               - 'containers/archvsync/**'
             anaconda:
@@ -69,7 +71,7 @@ jobs:
           set -eu
 
           if [ "$EVENT_NAME" = schedule ] || [ "$EVENT_NAME" = workflow_dispatch ] || [ "$WORKFLOW_CHANGED" = true ]; then
-              images='["git-http-backend","archvsync","anaconda","crates-io","nix-channels","ostree","quick-fedora-mirror","rsync","shadowmire","tsumugu"]'
+              images='["git-http-backend","github-release","archvsync","anaconda","crates-io","nix-channels","ostree","quick-fedora-mirror","rsync","shadowmire","tsumugu"]'
           else
               images="$CHANGED_IMAGES"
           fi

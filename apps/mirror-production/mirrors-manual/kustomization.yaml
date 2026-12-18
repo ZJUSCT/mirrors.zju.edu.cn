@@ -8,6 +8,7 @@ resources:
   - elasticstack.yaml
   - elpa.yaml
   - github-raw.yaml
+  - github-release.yaml
   - homebrew.yaml
   - homebrew-bottles.yaml
   - incus.yaml

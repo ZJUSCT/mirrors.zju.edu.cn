@@ -1,3 +1,15 @@
+# 用 GitHub Releases API 同步白名单项目的 release 资产（github-raw 的姊妹镜像）。
+# 同步脚本为 tuna/tunasync-scripts github-release.py（未打补丁），容器在 containers/github-release。
+# 项目白名单在 ConfigMap github-release-config（configs/github-release.json）；
+# GITHUB_TOKEN 来自 SealedSecret github-release-token，规避出口 IP 未认证 60 req/h 限额。
+# GitHub API 与资产下载端点均无 IPv6，同步固定走 IPv4；24h 为本地设置，无官方建议周期。
+#
+# 2026-12-18 由 USTC rsync bootstrap（rsync://rsync.mirrors.ustc.edu.cn/github-release/）切换到官方
+# API 同步。白名单 versions 按切换时卷内各仓库保留的 release 目录数推断（多数为 1，rars 2 / mogan 5 /
+# gost 3，新增仓库 3）；adoptium/temurin19-binaries 与 temurin20-binaries 目录为空（EOL），未列入白名单。
+# 未启用 prerelease 与 tarball，与 USTC 现有数据一致。
+#
+# TODO: 上游脚本的陈旧文件清理为死代码（XXX 注释），镜像内容只增不减；清理补丁与 max-delete 防护待补充。
 apiVersion: mirrors.zjusct.io/v1alpha1
 kind: Mirror
 metadata:
@@ -7,8 +19,8 @@ metadata:
     app.kubernetes.io/name: falcon
 spec:
   info:
-    description: 一些项目的 Github Release 镜像
-    upstream: rsync://rsync.mirrors.ustc.edu.cn/github-release/
+    description: 一些项目的 GitHub Release 镜像
+    upstream: https://api.github.com/repos/
   sync:
     interval: 24h
     retryInterval: 15m
@@ -17,9 +29,6 @@ spec:
     keepJobs: 1
     podTemplate:
       spec:
-        # 仅用于 WaitForFirstConsumer PVC 的首次落盘；PV 绑定后应从清单移除
-        nodeSelector:
-          kubernetes.io/hostname: s1.mirrors.zjusct.io
         securityContext:
           runAsNonRoot: true
           runAsUser: 65532
@@ -53,38 +62,40 @@ spec:
               requests: {cpu: 10m, memory: 16Mi}
               limits: {cpu: 100m, memory: 32Mi}
         containers:
-          - name: rsync
-            image: ghcr.io/zjusct/rsync:latest
+          - name: github-release
+            image: ghcr.io/zjusct/github-release:latest
             imagePullPolicy: Always
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
                 drop: [ALL]
               readOnlyRootFilesystem: true
-            command: [rsync]
+            command: [python3, /usr/local/bin/github-release.py]
             args:
-              - -aH
-              - "-6"
-              - --no-o
-              - --no-g
-              - --stats
-              - -h
-              - --itemize-changes
-              - --partial-dir=.rsync-partial
-              - --filter=P .rsync-partial/
-              - --exclude=.~tmp~/
-              - --delete
-              - --delete-excluded
-              - --safe-links
-              - --timeout=120
-              - --contimeout=120
-              - rsync://rsync.mirrors.ustc.edu.cn/github-release/
-              - /data/
+              - --base-url
+              - 'https://api.github.com/repos/'
+              - --working-dir
+              - /data
+              - --config
+              - /config/github-release.json
+              - --workers
+              - '4'
+            env:
+              - name: HOME
+                value: /tmp
+              - name: GITHUB_TOKEN
+                valueFrom:
+                  secretKeyRef:
+                    name: github-release-token
+                    key: GITHUB_TOKEN
             volumeMounts:
-              - name: tmp
-                mountPath: /tmp
               - name: sync-data
                 mountPath: /data
+              - name: github-release-config
+                mountPath: /config
+                readOnly: true
+              - name: tmp
+                mountPath: /tmp
             resources:
               requests: {cpu: 500m, memory: 512Mi}
               limits: {cpu: "4", memory: 4Gi}
@@ -92,6 +103,10 @@ spec:
           - name: sync-volume-init
             configMap:
               name: sync-volume-init
+          - name: github-release-config
+            configMap:
+              name: github-release-config
+              defaultMode: 0444
           - name: tmp
             emptyDir: {}
   storage:

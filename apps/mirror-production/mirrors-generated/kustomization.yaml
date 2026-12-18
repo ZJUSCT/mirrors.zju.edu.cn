@@ -62,7 +62,6 @@ resources:
   - gentoo-portage.yaml
   - gentoo-portage-prefix.yaml
   - gimp.yaml
-  - github-release.yaml
   - gitlab-ce.yaml
   - gitlab-runner.yaml
   - gmt.yaml

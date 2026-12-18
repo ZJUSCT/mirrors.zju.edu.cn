@@ -12,6 +12,7 @@ resources:
   - mirrors-manual/
   - resources/sealedsecret-anolis-rsync.yaml
   - resources/sealedsecret-archlinuxcn-rsync.yaml
+  - resources/sealedsecret-github-release-token.yaml
   - resources/sealedsecret-immortalwrt-rsync.yaml
   - resources/sealedsecret-openkylin-rsync.yaml
 
@@ -64,6 +65,15 @@ configMapGenerator:
   - name: qfm-conf
     files:
       - qfm.conf=configs/qfm.conf
+    options:
+      disableNameSuffixHash: true
+      labels:
+        app.kubernetes.io/name: falcon
+        app.kubernetes.io/component: sync
+  # GitHub Release 同步的项目白名单
+  - name: github-release-config
+    files:
+      - github-release.json=configs/github-release.json
     options:
       disableNameSuffixHash: true
       labels:

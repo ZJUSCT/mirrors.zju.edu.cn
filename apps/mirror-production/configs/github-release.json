@@ -1,0 +1,53 @@
+[
+    "3-manifolds/Sage_macOS",
+    "Homebrew/glibc-bootstrap",
+    "Homebrew/homebrew-portable-ruby",
+    {
+        "repo": "TheThirdOne/rars",
+        "versions": 2
+    },
+    {
+        "repo": "XmacsLabs/mogan",
+        "versions": 5
+    },
+    "adoptium/temurin11-binaries",
+    "adoptium/temurin17-binaries",
+    "adoptium/temurin21-binaries",
+    "adoptium/temurin25-binaries",
+    "adoptium/temurin8-binaries",
+    "astral-sh/python-build-standalone",
+    "astral-sh/uv",
+    {
+        "repo": "chenx-dust/EZ4Connect",
+        "versions": 3
+    },
+    "coder/code-server",
+    "conda-forge/miniforge",
+    "dbeaver/dbeaver",
+    "deepmodeling/deepmd-kit",
+    "git-for-windows/git",
+    {
+        "repo": "go-gost/gost",
+        "versions": 3
+    },
+    {
+        "repo": "Mythologyli/zju-connect",
+        "versions": 3
+    },
+    {
+        "repo": "Mythologyli/ZJU-Connect-for-Windows",
+        "versions": 3
+    },
+    "pbatard/rufus",
+    {
+        "repo": "QSCTech/zjunet",
+        "versions": 3
+    },
+    {
+        "repo": "SagerNet/sing-box",
+        "versions": 3
+    },
+    "taoky/qit",
+    "typst/typst",
+    "ungoogled-software/ungoogled-chromium-windows"
+]
