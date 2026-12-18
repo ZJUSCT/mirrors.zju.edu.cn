@@ -145,7 +145,6 @@ resources:
   - sury.yaml
   - termux.yaml
   - termux-its-pointless.yaml
-  - terra.yaml
   - tex-historic-archive.yaml
   - tlpretest.yaml
   - trisquel.yaml
