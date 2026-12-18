@@ -2,7 +2,8 @@
 # 同步脚本为 tuna/tunasync-scripts github-release.py（未打补丁），容器在 containers/github-release。
 # 项目白名单在 ConfigMap github-release-config（configs/github-release.json）；
 # GITHUB_TOKEN 来自 SealedSecret github-release-token，规避出口 IP 未认证 60 req/h 限额。
-# GitHub API 与资产下载端点均无 IPv6，同步固定走 IPv4；24h 为本地设置，无官方建议周期。
+# 出站经 sing-box.sing-box.svc.cluster.local:7890 代理（与 homebrew 等镜像一致）；
+# 24h 为本地设置，无官方建议周期。
 #
 # 2026-12-18 由 USTC rsync bootstrap（rsync://rsync.mirrors.ustc.edu.cn/github-release/）切换到官方
 # API 同步。白名单 versions 按切换时卷内各仓库保留的 release 目录数推断（多数为 1，rars 2 / mogan 5 /
@@ -83,6 +84,12 @@ spec:
             env:
               - name: HOME
                 value: /tmp
+              - name: HTTP_PROXY
+                value: http://sing-box.sing-box.svc.cluster.local:7890
+              - name: HTTPS_PROXY
+                value: http://sing-box.sing-box.svc.cluster.local:7890
+              - name: NO_PROXY
+                value: localhost,127.0.0.1,::1,10.0.0.0/8,172.26.0.0/16,172.27.0.0/16,fda8:d4b1:99d0:100::/56,fda8:d4b1:99d0:200::/112,.svc,.cluster.local
               - name: GITHUB_TOKEN
                 valueFrom:
                   secretKeyRef:
