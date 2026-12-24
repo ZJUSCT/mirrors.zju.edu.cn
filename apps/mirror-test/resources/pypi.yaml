@@ -1,0 +1,35 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pypi
+  labels:
+    app.kubernetes.io/component: pypi
+spec:
+  schedule: "27 4-23/6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: python:3.13-slim-bookworm
+              command: ["python3", "-I", "-B", "-u"]
+              args: ["/tests/pypi.py"]
+              env:
+                - name: PKG
+                  value: idna
+                - name: HOME
+                  value: /tmp
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: scripts
+              configMap:
+                name: mirror-e2e-pypi
+            - name: tmp
+              emptyDir: {}

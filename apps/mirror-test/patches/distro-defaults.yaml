@@ -1,0 +1,22 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: distro-defaults
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              command: ["/bin/sh"]
+              env:
+                - name: PKG
+                  value: tree
+              securityContext:
+                capabilities:
+                  add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+          volumes:
+            - name: scripts
+              configMap:
+                name: mirror-e2e

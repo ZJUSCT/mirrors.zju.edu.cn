@@ -1,0 +1,63 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: deepin-cd
+  labels:
+    app.kubernetes.io/component: hash
+spec:
+  schedule: "13 2 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              args: ["/tests/hash.py", "deepin-cd"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kali-images
+  labels:
+    app.kubernetes.io/component: hash
+spec:
+  schedule: "43 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              args: ["/tests/hash.py", "kali-images"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: gentoo
+  labels:
+    app.kubernetes.io/component: hash
+spec:
+  schedule: "17 4 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              args: ["/tests/hash.py", "gentoo"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: immortalwrt
+  labels:
+    app.kubernetes.io/component: hash
+spec:
+  schedule: "47 4 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              args: ["/tests/hash.py", "immortalwrt"]

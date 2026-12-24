@@ -753,14 +753,38 @@ comment:
 
 ### 镜像 e2e 测试
 
-推荐在添加镜像时，在 `tests/mirrors-e2e/` 下为其维护一份对应的 e2e 测试，用来验证镜像是否能够正常工作。
+[apps/mirror-test](apps/mirror-test/) 使用 Kustomize 管理 `mirror-test` 命名空间下的 CronJob。
+测试通过 `mirrors.zju.edu.cn` 访问已发布的内容，按北京时间独立调度。即使上游同步暂停，测试也会照常运行。
+测试通过表示抽查的内容可用，判断镜像是否最新还需查看同步状态。
 
-对于大部分镜像来说，e2e 测试的流程为：
+| 测试 | 频率 | 检查内容 |
+| --- | --- | --- |
+| Linux 发行版 | 每 6 小时 | 用发行版自带的包管理器刷新索引、安装软件包并运行可执行文件 |
+| PyPI | 每 6 小时 | 用 pip 安装 wheel，检查下载地址并导入刚安装的模块 |
+| CRAN、Bioconductor | 每 12 小时 | 在临时目录中安装并加载 R 包，核对索引中的版本 |
+| 文件校验（`hash`） | 每天 | 用 aria2c 分段下载完整文件并核对校验和，ISO 还会检查 HTTP Range 请求 |
 
-| 步骤 | 以 APT 为例 |
-| --- | --- |
-| 更新索引 | `apt update` |
-| 随便找一个包装上 | `apt install $(random package)` |
+在本地安装 Docker、`kubectl`、`uv` 和 Make 后，可从仓库根目录运行以下命令。脚本和客户端镜像与集群共用，无需构建测试镜像。
+运行 ISO 测试前，请为 Docker 预留足够的磁盘空间，单个文件最大可达 12 GiB。
+
+```sh
+cd apps/mirror-test
+./run-local.py --help
+make test-pypi
+MIRROR_HOST=mirrors.zju.edu.cn PKG=jq make test-debian
+```
+
+查看集群中的调度情况和日志时，从 Job 列表中选择要排查的任务，将最后一行的 `<job-name>` 替换为对应的名称。
+
+```sh
+kubectl -n mirror-test get cronjobs
+kubectl -n mirror-test get jobs --sort-by=.metadata.creationTimestamp
+kubectl -n mirror-test logs job/<job-name>
+```
+
+新增测试时，将脚本放在 [configs/](apps/mirror-test/configs/)，在 [resources/](apps/mirror-test/resources/) 中定义 CronJob，
+并在 [kustomization.yaml](apps/mirror-test/kustomization.yaml) 中注册脚本和资源。通用配置放在 [patches/](apps/mirror-test/patches/)。
+提交前在仓库根目录运行 `kubectl kustomize apps/mirror-test` 检查生成的资源。
 
 ### 一些上游经验
 

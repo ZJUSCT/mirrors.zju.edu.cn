@@ -1,0 +1,187 @@
+# 每 6 小时运行一次，错开启动时间，避免集中下载索引。
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: debian
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "7 */6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: debian:stable-slim
+              args: ["/tests/debian.sh"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ubuntu
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "22 */6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: ubuntu:24.04
+              args: ["/tests/ubuntu.sh"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: rocky
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "37 */6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: rockylinux:9
+              args: ["/tests/rocky.sh"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: centos-stream
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "52 */6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: quay.io/centos/centos:stream9
+              args: ["/tests/centos-stream.sh"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: archlinux
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "7 2-23/6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: archlinux:base
+              args: ["/tests/archlinux.sh"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: fedora
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "27 2-23/6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: fedora:latest
+              args: ["/tests/fedora.sh"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openeuler
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "47 2-23/6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: openeuler/openeuler:24.03-lts
+              args: ["/tests/openeuler.sh"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openkylin
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "7 3-23/6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: openkylin/openkylin:3.0
+              args: ["/tests/openkylin.sh"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: anthon
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "27 3-23/6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: aosc/aosc-os:container
+              args: ["/tests/anthon.sh"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kali
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "47 3-23/6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: kalilinux/kali-rolling:latest
+              args: ["/tests/kali.sh"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: centos-vault
+  labels:
+    app.kubernetes.io/component: distro
+spec:
+  schedule: "7 4-23/6 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              image: centos:7
+              args: ["/tests/centos-vault.sh"]

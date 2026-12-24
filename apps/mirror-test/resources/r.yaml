@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cran
+  labels:
+    app.kubernetes.io/component: r
+spec:
+  schedule: "12 1,13 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              args: ["/tests/packages.R", "cran"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bioconductor
+  labels:
+    app.kubernetes.io/component: r
+spec:
+  schedule: "42 1,13 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: e2e
+              args: ["/tests/packages.R", "bioconductor"]

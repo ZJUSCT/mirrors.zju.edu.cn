@@ -24,6 +24,7 @@ spec:
           - path: apps/kube-system
           - path: apps/kube-vip
           - path: apps/mirror-production
+          - path: apps/mirror-test
           - path: apps/openebs
           - path: apps/opentelemetry
           - path: apps/reloader

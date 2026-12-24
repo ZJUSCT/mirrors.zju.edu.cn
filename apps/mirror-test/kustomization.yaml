@@ -1,0 +1,52 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mirror-test
+resources:
+  - resources/namespace.yaml
+  - resources/distros.yaml
+  - resources/hash.yaml
+  - resources/r.yaml
+  - resources/pypi.yaml
+
+configMapGenerator:
+  - name: mirror-e2e
+    files:
+      - configs/debian.sh
+      - configs/ubuntu.sh
+      - configs/rocky.sh
+      - configs/centos-stream.sh
+      - configs/archlinux.sh
+      - configs/fedora.sh
+      - configs/openeuler.sh
+      - configs/openkylin.sh
+      - configs/anthon.sh
+      - configs/kali.sh
+      - configs/centos-vault.sh
+  - name: mirror-e2e-hash
+    files:
+      - configs/hash.py
+  - name: mirror-e2e-r
+    files:
+      - configs/packages.R
+  - name: mirror-e2e-pypi
+    files:
+      - configs/pypi.py
+
+patches:
+  - path: patches/cronjob-defaults.yaml
+    target:
+      group: batch
+      version: v1
+      kind: CronJob
+  - path: patches/distro-defaults.yaml
+    target:
+      kind: CronJob
+      labelSelector: app.kubernetes.io/component=distro
+  - path: patches/hash-defaults.yaml
+    target:
+      kind: CronJob
+      labelSelector: app.kubernetes.io/component=hash
+  - path: patches/r-defaults.yaml
+    target:
+      kind: CronJob
+      labelSelector: app.kubernetes.io/component=r

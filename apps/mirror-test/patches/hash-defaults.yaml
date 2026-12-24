@@ -1,0 +1,53 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: hash-defaults
+spec:
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          initContainers:
+            - name: aria2
+              image: superng6/aria2:latest
+              command: ["cp", "/usr/local/bin/aria2c", "/tools/aria2c"]
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tools
+                  mountPath: /tools
+          containers:
+            - name: e2e
+              image: python:3.13-slim-bookworm
+              command: ["python3", "-u"]
+              resources:
+                requests:
+                  ephemeral-storage: 12Gi
+                limits:
+                  ephemeral-storage: 14Gi
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - name: tools
+                  mountPath: /tools
+                  readOnly: true
+                - name: downloads
+                  mountPath: /tmp
+          volumes:
+            - name: tools
+              emptyDir:
+                sizeLimit: 32Mi
+            - name: downloads
+              emptyDir:
+                sizeLimit: 13Gi
+            - name: scripts
+              configMap:
+                name: mirror-e2e-hash
