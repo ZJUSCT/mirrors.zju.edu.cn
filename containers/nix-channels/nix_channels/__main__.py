@@ -11,6 +11,8 @@ from .gc import garbage_collect
 from .narinfo import NarInfoCache, scan_store_dir
 from .store import sync_stores
 
+logger = logging.getLogger(__name__)
+
 
 async def main() -> int:
     cfg = SyncConfig()
@@ -55,11 +57,15 @@ async def main() -> int:
                 channels, cfg, cache, present, client, query_client
             )
             await asyncio.to_thread(cache.save, cfg.working_dir)
+    gc_ok = True
     if cfg.delete_old and cache is not None:
-        gc_ok = garbage_collect(cfg, cache, present=present)
-        cache.save(cfg.working_dir)
-    else:
-        gc_ok = True
+        if stores_ok:
+            gc_ok = garbage_collect(cfg, cache, present=present)
+            cache.save(cfg.working_dir)
+        else:
+            logger.warning(
+                "Skipping GC because binary cache sync failed; keeping downloaded files"
+            )
     return 0 if channels_ok and stores_ok and gc_ok else 1
 
 
