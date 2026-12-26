@@ -3,9 +3,10 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
+from itertools import count
 from pathlib import Path
 
-import httpx2
+from curl_cffi.requests import AsyncSession, exceptions as curl_exceptions
 
 from .config import (
     STORE_DIR,
@@ -66,8 +67,8 @@ class StoreSyncer:
     cfg: SyncConfig
     cache: NarInfoCache
     present: set[StoreHash]
-    client: httpx2.AsyncClient
-    query_client: httpx2.AsyncClient
+    client: AsyncSession
+    query_client: AsyncSession
     accepted_nars: set[NarUrl] = field(default_factory=set)
     synced_paths: set[StoreHash] = field(default_factory=set)
 
@@ -118,7 +119,10 @@ class StoreSyncer:
         pending: asyncio.Queue[StoreHash] = asyncio.Queue()
         for store_hash in root_set:
             pending.put_nowait(store_hash)
-        nars: asyncio.Queue[NarInfo] = asyncio.Queue(maxsize=self.cfg.download_queue)
+        nars = asyncio.PriorityQueue[tuple[int, int, NarInfo]](
+            maxsize=self.cfg.download_queue
+        )
+        sequence = count()
         seen = self.synced_paths | root_set
         resolved: set[StoreHash] = set()
         seen_nars: set[NarUrl] = set()
@@ -130,10 +134,12 @@ class StoreSyncer:
             nonlocal narinfo_downloaded, missing_roots
             try:
                 meta, fetched = await self.fetch_narinfo(store_hash, upstream)
-            except httpx2.HTTPStatusError as e:
-                if store_hash not in root_set or e.response.status_code not in (
-                    403,
-                    404,
+            except curl_exceptions.HTTPError as e:
+                if (
+                    store_hash not in root_set
+                    or e.code != 0
+                    or e.response is None
+                    or e.response.status_code not in (403, 404)
                 ):
                     raise
                 missing_roots += 1
@@ -160,10 +166,12 @@ class StoreSyncer:
                     if await asyncio.to_thread(accept_local_nar, dest, meta):
                         self.accepted_nars.add(meta.url)
                     else:
-                        await nars.put(meta)
+                        # Start larger NARs first, preserving FIFO for equal sizes.
+                        await nars.put((-meta.file_size, next(sequence), meta))
 
-        async def sync_nar(meta: NarInfo) -> None:
+        async def sync_nar(item: tuple[int, int, NarInfo]) -> None:
             nonlocal downloaded
+            _, _, meta = item
             dest = self.cfg.working_dir / STORE_DIR / meta.url
             await download(self.client, f"{upstream}/{meta.url}", dest, nar_meta=meta)
             downloaded += 1
@@ -238,8 +246,8 @@ async def sync_stores(
     cfg: SyncConfig,
     cache: NarInfoCache,
     present: set[StoreHash],
-    client: httpx2.AsyncClient,
-    query_client: httpx2.AsyncClient,
+    client: AsyncSession,
+    query_client: AsyncSession,
 ) -> bool:
     logger.info("Updating binary cache (%d staged channels)", len(channels))
     upstream = read_channel_upstream(cfg.working_dir / f".{channels[0]}.update")
