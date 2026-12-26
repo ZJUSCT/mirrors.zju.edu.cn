@@ -3,7 +3,8 @@ import logging
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-import httpx2
+from curl_cffi import CurlHttpVersion, CurlOpt
+from curl_cffi.requests import AsyncSession
 
 from .channels import ChannelStatus, sync_channels
 from .config import RELEASES_DIR, STORE_DIR, StoreHash, SyncConfig
@@ -21,18 +22,22 @@ async def main() -> int:
         format="%(asctime)s %(levelname)-7s [%(module)s] %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
-    logging.getLogger("httpx2").setLevel(logging.WARNING)
     asyncio.get_running_loop().set_default_executor(
         ThreadPoolExecutor(max_workers=max(32, cfg.query_threads + cfg.threads))
     )
     (cfg.working_dir / RELEASES_DIR).mkdir(parents=True, exist_ok=True)
     (cfg.working_dir / STORE_DIR / "nar").mkdir(parents=True, exist_ok=True)
-    limits = httpx2.Limits(max_connections=None, max_keepalive_connections=cfg.threads)
-    query_limits = httpx2.Limits(max_connections=None, max_keepalive_connections=4)
     async with (
-        httpx2.AsyncClient(follow_redirects=True, limits=limits) as client,
-        httpx2.AsyncClient(
-            http2=True, follow_redirects=True, limits=query_limits
+        AsyncSession(
+            max_clients=cfg.threads,
+            http_version=CurlHttpVersion.V1_1,
+            discard_cookies=True,
+        ) as client,
+        AsyncSession(
+            max_clients=cfg.query_threads,
+            http_version=CurlHttpVersion.V2TLS,
+            discard_cookies=True,
+            curl_options={CurlOpt.PIPEWAIT: 1},
         ) as query_client,
     ):
         channel_results = await sync_channels(cfg, client)

@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
-import httpx2
 from bs4 import BeautifulSoup
+from curl_cffi.requests import AsyncSession, exceptions as curl_exceptions
 
 from .config import (
     RELEASES_DIR,
@@ -52,7 +52,7 @@ def parse_channel_page(html: str) -> tuple[str, list[tuple[str, str]]] | None:
     return released_time, files
 
 
-async def list_s3_channels(client: httpx2.AsyncClient) -> list[tuple[str, datetime]]:
+async def list_s3_channels(client: AsyncSession) -> list[tuple[str, datetime]]:
     channels: list[tuple[str, datetime]] = []
     token: str | None = None
     while True:
@@ -78,7 +78,7 @@ async def sync_release_files(
     chan_location: str,
     release_path: Path,
     files: list[tuple[str, str]],
-    client: httpx2.AsyncClient,
+    client: AsyncSession,
 ) -> None:
     for file_name, file_hash in files:
         if file_name.endswith((".ova", ".iso")):
@@ -104,7 +104,7 @@ async def sync_release_files(
 
 
 async def sync_channel(
-    channel: str, cfg: SyncConfig, client: httpx2.AsyncClient
+    channel: str, cfg: SyncConfig, client: AsyncSession
 ) -> ChannelStatus:
     chan_location = await get_header(
         client,
@@ -121,8 +121,8 @@ async def sync_channel(
     logger.info("%s: syncing %s", channel, chan_release)
     try:
         html = await get_text(client, chan_location)
-    except httpx2.HTTPStatusError as e:
-        if e.response.status_code != 404:
+    except curl_exceptions.HTTPError as e:
+        if e.code != 0 or e.response is None or e.response.status_code != 404:
             raise
         logger.warning("%s: skipped: release index not found", channel)
         return ChannelStatus.SKIPPED
@@ -143,7 +143,7 @@ async def sync_channel(
 
 
 async def sync_channels(
-    cfg: SyncConfig, client: httpx2.AsyncClient
+    cfg: SyncConfig, client: AsyncSession
 ) -> dict[str, ChannelStatus]:
     logger.info("Fetching channels")
     clone_since = datetime.now(UTC) - timedelta(days=cfg.clone_since_days)

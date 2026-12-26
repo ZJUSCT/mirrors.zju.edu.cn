@@ -3,7 +3,7 @@ import hashlib
 import logging
 from pathlib import Path
 
-import httpx2
+from curl_cffi.requests import AsyncSession, Response, exceptions as curl_exceptions
 from tenacity import (
     RetryCallState,
     retry,
@@ -17,16 +17,25 @@ from .narinfo import NarInfo, to_nix32, verify_nar_file
 
 MAX_RETRIES = 5
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
-WORKER_ERRORS = (OSError, ValueError, httpx2.HTTPError, VerificationError)
+WORKER_ERRORS = (
+    OSError,
+    ValueError,
+    curl_exceptions.RequestException,
+    VerificationError,
+)
 
 logger = logging.getLogger(__name__)
 
 
 def is_retryable(exc: BaseException) -> bool:
-    return isinstance(exc, httpx2.RequestError | VerificationError) or (
-        isinstance(exc, httpx2.HTTPStatusError)
-        and exc.response.status_code in RETRYABLE_STATUS_CODES
-    )
+    # raise_for_status() raises HTTPError with code=0; non-zero codes are
+    # transport/protocol errors (e.g. IncompleteRead / PARTIAL_FILE, HTTP2_STREAM).
+    if isinstance(exc, curl_exceptions.HTTPError) and exc.code == 0:
+        return (
+            exc.response is not None
+            and exc.response.status_code in RETRYABLE_STATUS_CODES
+        )
+    return isinstance(exc, curl_exceptions.RequestException | VerificationError)
 
 
 def log_retry(state: RetryCallState) -> None:
@@ -51,30 +60,56 @@ with_retry = retry(
 )
 
 
+def _raise_for_non_2xx(res: Response) -> None:
+    res.raise_for_status()
+    if not 200 <= res.status_code < 300:
+        raise curl_exceptions.HTTPError(
+            f"HTTP Error {res.status_code}: {res.reason}", 0, res
+        )
+
+
 @with_retry
 async def get_text(
-    client: httpx2.AsyncClient,
+    client: AsyncSession,
     url: str,
     params: dict[str, str] | None = None,
 ) -> str:
     res = await client.get(url, params=params)
-    res.raise_for_status()
+    _raise_for_non_2xx(res)
     return res.text
 
 
 @with_retry
-async def get_header(client: httpx2.AsyncClient, url: str, header: str) -> str:
-    async with client.stream("GET", url, follow_redirects=False) as res:
-        if res.is_error:
-            res.raise_for_status()
+async def get_header(client: AsyncSession, url: str, header: str) -> str:
+    async with client.stream("GET", url, allow_redirects=False) as res:
+        res.raise_for_status()
         if (val := res.headers.get(header)) is None:
             raise VerificationError(f"Missing {header!r} header from {url}")
         return val
 
 
+# A cancelled download must wait for the writer before closing the file.
+async def _write_batch(f, hasher, chunks):
+    def write():
+        f.writelines(chunks)
+        for chunk in chunks:
+            hasher.update(chunk)
+
+    pending = asyncio.get_running_loop().run_in_executor(None, write)
+    cancelled = False
+    while not pending.done():
+        try:
+            await asyncio.shield(pending)
+        except asyncio.CancelledError:
+            cancelled = True
+    pending.result()
+    if cancelled:
+        raise asyncio.CancelledError
+
+
 @with_retry
 async def download(
-    client: httpx2.AsyncClient,
+    client: AsyncSession,
     url: str,
     dest: Path,
     expected_sha256: str | None = None,
@@ -82,14 +117,25 @@ async def download(
 ) -> None:
     with atomic_path(dest) as tmp:
         async with client.stream(
-            "GET", url, headers={"Accept-Encoding": "identity"}
+            "GET",
+            url,
+            headers={"Accept-Encoding": "identity"},
+            accept_encoding=None,
         ) as res:
-            res.raise_for_status()
+            _raise_for_non_2xx(res)
             hasher = hashlib.sha256()
             with tmp.open("wb") as f:
-                async for chunk in res.aiter_raw(chunk_size=1024 * 1024):
-                    f.write(chunk)
-                    hasher.update(chunk)
+                chunks = []
+                size = 0
+                async for chunk in res.aiter_content():
+                    chunks.append(chunk)
+                    size += len(chunk)
+                    if size >= 4 * 1024 * 1024:
+                        await _write_batch(f, hasher, chunks)
+                        chunks = []
+                        size = 0
+                if chunks:
+                    await _write_batch(f, hasher, chunks)
             if expected_sha256 is not None and hasher.hexdigest() != expected_sha256:
                 raise VerificationError(
                     f"Wrong hash for {url}: expected {expected_sha256}"
