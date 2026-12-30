@@ -63,6 +63,7 @@ spec:
               - |
                 from concurrent.futures import ThreadPoolExecutor
                 import csv
+                from datetime import date
                 import io
                 import os
                 import subprocess
@@ -73,7 +74,15 @@ spec:
                 BASE = "https://apt.llvm.org"
                 SALSA = "https://salsa.debian.org/debian/distro-info-data/-/raw/main"
                 DATA = "/data"
-                ARCHES = "amd64,arm64,i386,s390x"
+                ARCHES = ("amd64", "arm64", "i386", "s390x")
+                EOL_FIELDS = {
+                    "debian.csv": ("eol-elts", "eol-lts", "eol"),
+                    "ubuntu.csv": ("eol-esm", "eol-server", "eol"),
+                }
+                EXCLUDED_CODENAMES = {
+                    "unstable": {"llvm-toolchain-3.4-binaries"},
+                }
+                today = date.today().isoformat()
 
                 sess = requests.Session()
                 local = threading.local()
@@ -99,14 +108,21 @@ spec:
                     return False
 
                 candidates = []
-                for csv_name in ("debian.csv", "ubuntu.csv"):
+                for csv_name, eol_keys in EOL_FIELDS.items():
                     r = sess.get(f"{SALSA}/{csv_name}", timeout=(10, 30))
                     r.raise_for_status()
                     for row in csv.DictReader(io.StringIO(r.text)):
                         series = (row.get("series") or "").strip()
-                        if series:
-                            # apt.llvm.org 对 Debian Sid 使用目录名 unstable
-                            candidates.append("unstable" if series == "sid" else series)
+                        if not series:
+                            continue
+                        cutoff = next(
+                            ((row.get(k) or "").strip() for k in eol_keys if (row.get(k) or "").strip()),
+                            "",
+                        )
+                        if cutoff and cutoff < today:
+                            continue
+                        # apt.llvm.org 对 Debian Sid 使用目录名 unstable
+                        candidates.append("unstable" if series == "sid" else series)
 
                 candidates = list(dict.fromkeys(candidates))
                 with ThreadPoolExecutor(max_workers=8) as pool:
@@ -135,25 +151,39 @@ spec:
                     try:
                         dist_resp = sess.get(f"{BASE}/{os_name}/conf/distributions", timeout=(10, 30))
                         dist_resp.raise_for_status()
+                        excluded = EXCLUDED_CODENAMES.get(os_name, set())
                         cns = [
                             line.split(":", 1)[1].strip()
                             for line in dist_resp.text.splitlines()
                             if line.startswith("Codename:")
                         ]
                         valid = []
+                        os_arch_set = set()
                         for cn in cns:
-                            rel = sess.head(
+                            if cn in excluded:
+                                print(f"Skipping excluded codename {os_name}/{cn}", flush=True)
+                                continue
+                            rel = sess.get(
                                 f"{BASE}/{os_name}/dists/{cn}/Release",
                                 timeout=(10, 30),
                                 allow_redirects=True,
                             )
                             if rel.status_code == 200:
                                 valid.append(cn)
+                                for line in rel.text.splitlines():
+                                    if line.startswith("Architectures:"):
+                                        os_arch_set.update(
+                                            a for a in line.split(":", 1)[1].split() if a in ARCHES
+                                        )
                             elif rel.status_code != 404:
                                 rel.raise_for_status()
                         if not valid:
                             raise ValueError(f"no valid Release codenames found for {os_name}")
-                        print(f"=== syncing {os_name}: {','.join(valid)} ===", flush=True)
+                        target_arches = [a for a in ARCHES if a in os_arch_set] or list(ARCHES)
+                        print(
+                            f"=== syncing {os_name} ({','.join(target_arches)}): {','.join(valid)} ===",
+                            flush=True,
+                        )
                         subprocess.run(
                             [
                                 sys.executable,
@@ -162,7 +192,7 @@ spec:
                                 f"{BASE}/{os_name}",
                                 ",".join(valid),
                                 "main",
-                                ARCHES,
+                                ",".join(target_arches),
                                 f"{DATA}/{os_name}",
                             ],
                             check=True,
