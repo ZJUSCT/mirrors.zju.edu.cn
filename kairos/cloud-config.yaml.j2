@@ -19,7 +19,7 @@ users:
 k3s:
   enabled: true
   args:
-    - --disable=servicelb,traefik,local-storage
+    - --disable=servicelb,traefik,local-storage,gateway-api-crd
     - --tls-san={{ k3s.api_vip }},{{ k3s.api_hostname }}
     - --cluster-cidr={{ k3s.pod_cidrs | join(',') }}
     - --service-cidr={{ k3s.service_cidrs | join(',') }}
