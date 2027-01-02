@@ -6,8 +6,8 @@ info:
 sync:
   type: rsync
   ipv6: false
-  interval: 6h
-  timeout: 6h
+  interval: 24h
+  timeout: 24h
 storage:
   size: 14Ti
   volumeName: pvc-f5d7fcc8-6b8a-4e4b-b57a-ce508212214e

@@ -10,9 +10,9 @@ spec:
     description: 面向服务器、云、边缘与嵌入式场景的 openEuler 软件仓库
     upstream: rsync://root@repo.openeuler.openatom.cn/openeuler/
   sync:
-    interval: 6h
+    interval: 24h
     retryInterval: 15m
-    timeout: 6h
+    timeout: 24h
     failureRetryLimit: 3
     keepJobs: 1
     podTemplate:

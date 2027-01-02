@@ -2,9 +2,10 @@ metadata:
   name: openvz
 info:
   description: OpenVZ 容器虚拟化平台的模板与软件包
-  upstream: rsync://mirror-hk.koddos.net/openvz/
+  upstream: rsync://download.openvz.org/openvz-download/
 sync:
   type: rsync
+  ipv6: false
   interval: 6h
   timeout: 24h
   nodeSelector:
@@ -38,19 +39,21 @@ comment:
     - 保留标准rsync -aH与--safe-links，不加-L/--copy-links；current、版本别名和debuginfo等真实链接类型/目标、隐藏文件、硬链接与跨根闭包须由固定快照lstat及后续上游rsync列表确认，HTTP显示directory不能代替此检查。
   upstreams:
   - url: rsync://mirror-hk.koddos.net/openvz/
-    surveyed_at: '2026-11-21'
-    status: selected
+    surveyed_at: '2027-01-02'
+    status: unreachable
     stack: dual
-    metrics: IPv6 RTT 67.0ms、28.4MB/s；IPv4 36.5MB/s
-    note: '香港镜像，支持 IPv6（-6）；根目录结构与官方一致且 timestamp 为当日最新。'
+    metrics: '镜像集群及六台外部双栈 VPS 均无法连接 TCP/873；IPv6 返回 No route to host 或超时，IPv4 超时。'
+    note: '已停止作为生产上游，待上游修复后再重新验证。'
   - url: rsync://rsync.mirrors.ustc.edu.cn/openvz/
     surveyed_at: '2026-11-21'
     status: obsolete
     note: '2026-10-05 首次同步来源；2026-11-21 实测 rsync 返回 @ERROR: chdir failed。'
   - url: rsync://download.openvz.org/openvz-download/
-    surveyed_at: '2026-10-05'
-    status: official-documented-not-rsync-probed
-    note: 官方明确公布，HTTPS目录及小元数据可读。本轮仅本机DNS/HTTP，未证明873端口、rsync模块范围、生产网络或完整差异；DNS只有A，候选sync.ipv6=false以避免默认强制-6。
+    surveyed_at: '2027-01-02'
+    status: selected
+    stack: ipv4
+    metrics: '从 s1.mirrors.zjusct.io 的生产网络成功执行 rsync --list-only；DNS 仅返回 A 记录 69.168.225.100。'
+    note: '官方公布的 rsync master；生产探测确认匿名模块 openvz-download 可读。没有 AAAA 记录，因此显式设置 sync.ipv6=false。'
   - url: rsync://eu.download.openvz.org/openvz-download/
     surveyed_at: '2026-10-05'
     status: official-documented-not-rsync-probed
