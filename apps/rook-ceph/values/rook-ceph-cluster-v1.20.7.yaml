@@ -65,7 +65,11 @@ monitoring:
   # -- Whether to create the Prometheus rules for Ceph alerts
   createPrometheusRules: true
   # -- Edit Prometheus rules for Ceph alerts
-  prometheusRuleOverrides: {}
+  # 只读根文件系统的可用空间不代表可写空间；仅在根文件系统可写时触发该告警，
+  # 其他挂载点继续由通用节点文件系统规则监控。
+  prometheusRuleOverrides:
+    CephNodeRootFilesystemFull:
+      expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} * 100 < 5 and node_filesystem_readonly{mountpoint="/"} == 0
     # CephHealthWarning:
     #   disabled: true
     # NVMeoFHighWriteLatency:
