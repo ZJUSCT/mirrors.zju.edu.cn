@@ -28,6 +28,36 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    - name: bowling-wireguard
+      protocol: UDP
+      port: 51820
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: bowling
+        kinds:
+          - kind: UDPRoute
+    - name: bowling-http-proxy
+      hostname: proxy-bowling.mirrors.zjusct.io
+      protocol: TLS
+      port: 8443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: mirrors-zjusct-io-cert
+            namespace: cert-manager
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: bowling
+        kinds:
+          - kind: TCPRoute
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
