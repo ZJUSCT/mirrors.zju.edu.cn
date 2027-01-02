@@ -14,5 +14,5 @@ helmCharts:
     includeCRDs: true
     releaseName: envoy-gateway
     namespace: envoy-gateway
-    valuesFile: values/gateway-helm-v1.9.1.yaml
-    version: v1.9.1
+    valuesFile: values/gateway-helm-v1.10.1.yaml
+    version: v1.10.1
